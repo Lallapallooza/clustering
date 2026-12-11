@@ -29,9 +29,9 @@ using math::detail::bankWeightBlockSums;
 using math::detail::fillAvx2;
 #ifdef CLUSTERING_USE_AVX2
 using math::detail::inverseCdfPickInBlock8F32;
+using math::detail::minDistBatchedAvx2F32;
 #endif
 using math::detail::inverseCdfPickInRange;
-using math::detail::minDistBatchedAvx2F32;
 using math::detail::scaleAvx2;
 using math::detail::sqDistancesAosBlock;
 using math::detail::sqEuclideanRowPtr;

@@ -165,7 +165,7 @@ public:
     }
 
     const std::size_t workerCount = pool.workerCount();
-    ensureShape(n, d, k, workerCount);
+    ensureShape(n, d, k, workerCount, needsChunkedScratch(X, centroids));
 
     // Sklearn-compatible tol semantics: the threshold on sum(||deltac_j||^2) is @c tol * mean_var
     // where @c mean_var is the mean of per-column variances of @p X. This is scale-invariant,
@@ -435,14 +435,15 @@ private:
     m_packedXApCachedD = 0;
   }
 
-  void ensureShape(std::size_t n, std::size_t d, std::size_t k, std::size_t workerCount) {
+  void ensureShape(std::size_t n, std::size_t d, std::size_t k, std::size_t workerCount,
+                   bool needsChunk) {
     const bool shapeChanged = (n != m_n) || (d != m_d) || (k != m_k);
     const bool workerChanged = (workerCount != m_workerCount);
-    if (!shapeChanged && !workerChanged) {
+    const bool chunkModeChanged = (needsChunk != m_needsChunk);
+    if (!shapeChanged && !workerChanged && !chunkModeChanged) {
       return;
     }
 
-    const bool needsChunk = d > math::defaults::pairwiseArgminMaxD;
     const std::size_t chunkCap = math::pairwiseArgminChunkRows;
     const std::size_t blocks = workerCount == 0 ? std::size_t{1} : workerCount;
     const bool directHamerlyScratch =
@@ -479,36 +480,36 @@ private:
         m_elkanBounds = NDArray<T, 2, Layout::Contig>({0, 0});
         m_centerDist = NDArray<T, 2, Layout::Contig>({0, 0});
       }
-      // Packed-B sizing: the fused fast path at d<=pairwiseArgminMaxD uses the flat
-      // panel-per-centroid layout (ceil(k/Nr)*Nr*d); the chunked fallback uses the tiled
-      // (jcIdx, pcIdx) layout that @c gemmRunPrepacked expects and is what supports d > kKc
-      // and k > kNc without envelope asserts.
+      const std::size_t packedNormsSize = math::detail::packedCSqNormsScratchSizeFloats(k);
+      m_packedCSqNorms = NDArray<T, 1>({packedNormsSize == 0 ? std::size_t{1} : packedNormsSize});
+    }
+
+    if (shapeChanged || chunkModeChanged) {
+      // Packed B uses flat panels on the fused path and tiled (jcIdx, pcIdx) blocks on the
+      // chunked fallback so @c gemmRunPrepacked works across arbitrary d and k.
       const std::size_t packedBSize = needsChunk
                                           ? math::detail::packedBScratchSizeFloatsTiled<T>(k, d)
                                           : math::detail::packedBScratchSizeFloats(k, d);
-      const std::size_t packedNormsSize = math::detail::packedCSqNormsScratchSizeFloats(k);
       m_packedB = NDArray<T, 1>({packedBSize == 0 ? std::size_t{1} : packedBSize});
-      m_packedCSqNorms = NDArray<T, 1>({packedNormsSize == 0 ? std::size_t{1} : packedNormsSize});
-      // Per-worker distance tile for the chunked path: one chunkCap*k slab per worker so
-      // the chunk fan-out runs without touching a shared tile.
+      // Per worker distance tile for the chunked path: one chunkCap * k slab per worker so
+      // the chunk fan out runs without touching a shared tile.
       const std::size_t distRows = needsChunk ? (blocks * chunkCap) : std::size_t{1};
       const std::size_t safeK = (k == 0) ? std::size_t{1} : k;
       const std::size_t distCols = needsChunk ? safeK : std::size_t{1};
       m_distsChunk = NDArray<T, 2, Layout::Contig>({distRows, distCols});
-    } else if (workerChanged) {
-      // Only the per-worker slabs depend on workerCount; resize them if d triggered needsChunk.
-      if (needsChunk) {
-        const std::size_t distRows = blocks * chunkCap;
-        const std::size_t distCols = (k == 0 ? std::size_t{1} : k);
-        m_distsChunk = NDArray<T, 2, Layout::Contig>({distRows, distCols});
-      }
+    } else if (workerChanged && needsChunk) {
+      const std::size_t distRows = blocks * chunkCap;
+      const std::size_t safeK = (k == 0) ? std::size_t{1} : k;
+      m_distsChunk = NDArray<T, 2, Layout::Contig>({distRows, safeK});
     }
 
     // Per-block scratch sizing for scatter-and-fold. Hamerly may use oversubscribed deterministic
     // slots so its row ranges fold in a stable order across repeated threaded fits.
-    m_partialSums = NDArray<T, 1>({partialBlocks * k * d});
-    m_partialComps = NDArray<T, 1>({partialBlocks * k * d});
-    m_partialCounts = NDArray<std::int32_t, 1>({partialBlocks * k});
+    if (shapeChanged || workerChanged) {
+      m_partialSums = NDArray<T, 1>({partialBlocks * k * d});
+      m_partialComps = NDArray<T, 1>({partialBlocks * k * d});
+      m_partialCounts = NDArray<std::int32_t, 1>({partialBlocks * k});
+    }
 
     // Gemm A-pack arena sized to @c blocks * kMc * kKc so @c gemmRunPrepacked's per-worker
     // slice indexing stays in-bounds on every fan-out path.
@@ -533,6 +534,7 @@ private:
     m_d = d;
     m_k = k;
     m_workerCount = workerCount;
+    m_needsChunk = needsChunk;
   }
 
   void refreshCentroidSqNorms(const NDArray<T, 2, Layout::Contig> &centroids) noexcept {
@@ -600,7 +602,7 @@ private:
    *        the only tier whose @c m_minDistSq output is a true squared distance; the decomposed
    *        formula in the other tiers needs a post-pass correction before downstream reads.
    */
-  [[nodiscard]] bool
+  [[nodiscard]] static bool
   assignmentProducesDirectMinDistSq(const NDArray<T, 2, Layout::Contig> &X,
                                     const NDArray<T, 2, Layout::Contig> &C) noexcept {
 #ifdef CLUSTERING_USE_AVX2
@@ -620,8 +622,9 @@ private:
 #endif
   }
 
-  [[nodiscard]] bool assignmentUsesFusedArgmin(const NDArray<T, 2, Layout::Contig> &X,
-                                               const NDArray<T, 2, Layout::Contig> &C) noexcept {
+  [[nodiscard]] static bool
+  assignmentUsesFusedArgmin(const NDArray<T, 2, Layout::Contig> &X,
+                            const NDArray<T, 2, Layout::Contig> &C) noexcept {
 #ifdef CLUSTERING_USE_AVX2
     if constexpr (std::is_same_v<T, float>) {
       const std::size_t d = X.dim(1);
@@ -637,6 +640,11 @@ private:
     (void)C;
     return false;
 #endif
+  }
+
+  [[nodiscard]] static bool needsChunkedScratch(const NDArray<T, 2, Layout::Contig> &X,
+                                                const NDArray<T, 2, Layout::Contig> &C) noexcept {
+    return !assignmentProducesDirectMinDistSq(X, C) && !assignmentUsesFusedArgmin(X, C);
   }
 
   /**
@@ -818,13 +826,8 @@ private:
 
     preZeroPartialSlabs(useKahan, workers, k, d);
 
-#ifdef CLUSTERING_USE_AVX2
-    const bool aligned32 = X.template isAligned<32>() && centroids.template isAligned<32>();
-#else
-    const bool aligned32 = false;
-#endif
-    const bool useDirect = aligned32 && d <= detail::kDirectArgminMaxD;
-    const bool useFused = aligned32 && !useDirect && d <= math::defaults::pairwiseArgminMaxD;
+    const bool useDirect = assignmentProducesDirectMinDistSq(X, centroids);
+    const bool useFused = assignmentUsesFusedArgmin(X, centroids);
     const bool useChunked = !useDirect && !useFused;
 
 #ifdef CLUSTERING_USE_AVX2
@@ -1959,6 +1962,7 @@ private:
   std::size_t m_d = 0;
   std::size_t m_k = 0;
   std::size_t m_workerCount = 0;
+  bool m_needsChunk = false;
 
   const T *m_packedXApCachedXData = nullptr;
   std::size_t m_packedXApCachedN = 0;

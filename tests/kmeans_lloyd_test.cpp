@@ -12,6 +12,7 @@
 #include "clustering/kmeans.h"
 #include "clustering/kmeans/policy/lloyd_fused_gemm.h"
 #include "clustering/math/defaults.h"
+#include "clustering/math/thread.h"
 #include "clustering/ndarray.h"
 
 using clustering::KMeans;
@@ -150,6 +151,41 @@ double referenceLloydInertia(const NDArray<float, 2> &X, std::size_t k, std::uin
     total = tt;
   }
   return total;
+}
+
+template <class T>
+void expectLabelsAndInertiaMatchBruteForce(const NDArray<T, 2> &X, const NDArray<T, 2> &centroids,
+                                           const NDArray<std::int32_t, 1> &labels, double inertia) {
+  const std::size_t n = X.dim(0);
+  const std::size_t d = X.dim(1);
+  const std::size_t k = centroids.dim(0);
+  ASSERT_EQ(labels.dim(0), n);
+  ASSERT_EQ(centroids.dim(1), d);
+
+  double refInertia = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    T bestVal = std::numeric_limits<T>::infinity();
+    std::int32_t bestIdx = 0;
+    for (std::size_t j = 0; j < k; ++j) {
+      T s = T{0};
+      for (std::size_t t = 0; t < d; ++t) {
+        const T diff = X(i, t) - centroids(j, t);
+        s += diff * diff;
+      }
+      if (s < bestVal) {
+        bestVal = s;
+        bestIdx = static_cast<std::int32_t>(j);
+      }
+    }
+    const std::int32_t lbl = labels(i);
+    EXPECT_GE(lbl, 0);
+    EXPECT_LT(static_cast<std::size_t>(lbl), k);
+    EXPECT_EQ(lbl, bestIdx) << "i=" << i;
+    refInertia += static_cast<double>(bestVal);
+  }
+  EXPECT_TRUE(std::isfinite(inertia));
+  EXPECT_GE(inertia, 0.0);
+  EXPECT_NEAR(inertia, refInertia, std::max(1.0, refInertia) * 1e-5);
 }
 
 } // namespace
@@ -431,4 +467,128 @@ TEST(KMeansEndToEnd, LabelsMatchBruteForceArgminAtMidDim) {
     refInertia += static_cast<double>(bestVal);
   }
   EXPECT_NEAR(km.inertia(), refInertia, std::max(1.0, refInertia) * 1e-5);
+}
+
+// Exercises small dimension fits across serial and threaded pools. On targets without AVX2 these
+// shapes route through the chunked materialized GEMM fallback.
+TEST(KMeansEndToEnd, SmallDimMatchesBruteForceSerialAndThreaded) {
+  constexpr std::size_t n = 400;
+  constexpr std::size_t k = 5;
+  clustering::math::OwnedPool pool(4);
+
+  for (const std::size_t d : {std::size_t{2}, std::size_t{4}, std::size_t{8}}) {
+    const Blobs b = makeBlobs(n, d, k, 0.5F, static_cast<std::uint32_t>(500U + d));
+
+    KMeans<float> kmSerial(k, 1);
+    kmSerial.run(b.X, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(b.X, kmSerial.centroids(), kmSerial.labels(),
+                                          kmSerial.inertia());
+    EXPECT_GT(purity(kmSerial.labels(), b.truth, k), 0.95) << "d=" << d;
+
+    KMeans<float> kmThreaded(k, 4, pool);
+    kmThreaded.run(b.X, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(b.X, kmThreaded.centroids(), kmThreaded.labels(),
+                                          kmThreaded.inertia());
+    EXPECT_GT(purity(kmThreaded.labels(), b.truth, k), 0.95) << "d=" << d;
+  }
+}
+
+// Exercises unaligned borrowed input at small d (both direct and fused AVX2 regimes) and reusing
+// one fitter across aligned and unaligned inputs of identical shape. On AVX2 targets the unaligned
+// borrow drops out of the SIMD path into the chunked GEMM fallback, so scratch buffers must be
+// sized and resized for chunks.
+TEST(KMeansEndToEnd, UnalignedBorrowAndAlignedReuseAtSmallDim) {
+  constexpr std::size_t n = 400;
+  constexpr std::size_t k = 5;
+  clustering::math::OwnedPool pool(4);
+
+  for (const std::size_t d : {std::size_t{4}, std::size_t{12}}) {
+    const Blobs b = makeBlobs(n, d, k, 0.5F, static_cast<std::uint32_t>(300U + d));
+    ASSERT_TRUE(b.X.isAligned<32>());
+
+    NDArray<float, 1> storage({(n * d) + 1});
+    std::copy_n(b.X.data(), n * d, storage.data() + 1);
+    const float *unalignedPtr = storage.data() + 1;
+    const auto unalignedX = NDArray<float, 2>::borrow(unalignedPtr, {n, d});
+    ASSERT_FALSE(unalignedX.isAligned<32>());
+
+    KMeans<float> kmUnaligned(k, 1);
+    kmUnaligned.run(unalignedX, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(unalignedX, kmUnaligned.centroids(), kmUnaligned.labels(),
+                                          kmUnaligned.inertia());
+    EXPECT_GT(purity(kmUnaligned.labels(), b.truth, k), 0.95) << "d=" << d;
+
+    KMeans<float> kmReuse(k, 1);
+    kmReuse.run(b.X, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(b.X, kmReuse.centroids(), kmReuse.labels(),
+                                          kmReuse.inertia());
+    kmReuse.run(unalignedX, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(unalignedX, kmReuse.centroids(), kmReuse.labels(),
+                                          kmReuse.inertia());
+    EXPECT_GT(purity(kmReuse.labels(), b.truth, k), 0.95) << "d=" << d;
+    kmReuse.run(b.X, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(b.X, kmReuse.centroids(), kmReuse.labels(),
+                                          kmReuse.inertia());
+
+    KMeans<float> kmThreadedReuse(k, 4, pool);
+    kmThreadedReuse.run(b.X, 100, 1e-4F, 42U);
+    kmThreadedReuse.run(unalignedX, 100, 1e-4F, 42U);
+    expectLabelsAndInertiaMatchBruteForce(unalignedX, kmThreadedReuse.centroids(),
+                                          kmThreadedReuse.labels(), kmThreadedReuse.inertia());
+    EXPECT_GT(purity(kmThreadedReuse.labels(), b.truth, k), 0.95) << "d=" << d;
+  }
+}
+
+// Exercises LloydFusedGemm<double> at small d where float AVX2 builds dispatch to the direct or
+// fused paths. Double always routes through the chunked GEMM fallback and must pack tiled B and
+// allocate chunk scratch regardless of d.
+TEST(KMeansLloydDouble, SmallDimConvergesAndMatchesBruteForce) {
+  constexpr std::size_t n = 400;
+  constexpr std::size_t k = 5;
+  clustering::math::OwnedPool pool(4);
+
+  for (const std::size_t d : {std::size_t{4}, std::size_t{12}}) {
+    const Blobs b = makeBlobs(n, d, k, 0.5F, static_cast<std::uint32_t>(700U + d));
+    NDArray<double, 2> X({n, d});
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t t = 0; t < d; ++t) {
+        X(i, t) = static_cast<double>(b.X(i, t));
+      }
+    }
+
+    const auto makeInitialCentroids = [d]() {
+      NDArray<double, 2> centroids({k, d});
+      for (std::size_t c = 0; c < k; ++c) {
+        for (std::size_t t = 0; t < d; ++t) {
+          centroids(c, t) = (t == 0) ? (static_cast<double>(c * 50) + 4.0) : 1.0;
+        }
+      }
+      return centroids;
+    };
+
+    clustering::kmeans::LloydFusedGemm<double> lloyd;
+    NDArray<std::int32_t, 1> labels({n});
+
+    NDArray<double, 2> centroidsSerial = makeInitialCentroids();
+    double inertiaSerial = 0.0;
+    std::size_t nIterSerial = 0;
+    bool convergedSerial = false;
+    lloyd.run(X, centroidsSerial, k, 100, 1e-4, clustering::math::Pool{nullptr}, labels,
+              inertiaSerial, nIterSerial, convergedSerial);
+    EXPECT_TRUE(convergedSerial) << "d=" << d;
+    EXPECT_GT(nIterSerial, 0U) << "d=" << d;
+    expectLabelsAndInertiaMatchBruteForce(X, centroidsSerial, labels, inertiaSerial);
+    EXPECT_GT(purity(labels, b.truth, k), 0.95) << "d=" << d;
+
+    NDArray<double, 2> centroidsThreaded = makeInitialCentroids();
+    double inertiaThreaded = 0.0;
+    std::size_t nIterThreaded = 0;
+    bool convergedThreaded = false;
+    lloyd.run(X, centroidsThreaded, k, 100, 1e-4, clustering::math::Pool{&pool}, labels,
+              inertiaThreaded, nIterThreaded, convergedThreaded);
+    EXPECT_TRUE(convergedThreaded) << "d=" << d;
+    EXPECT_GT(nIterThreaded, 0U) << "d=" << d;
+    expectLabelsAndInertiaMatchBruteForce(X, centroidsThreaded, labels, inertiaThreaded);
+    EXPECT_GT(purity(labels, b.truth, k), 0.95) << "d=" << d;
+  }
 }
