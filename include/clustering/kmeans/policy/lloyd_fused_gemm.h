@@ -211,27 +211,29 @@ public:
     const bool elkanEligible = (d > math::defaults::pairwiseArgminMaxD) && (k > kHamerlyMaxK) &&
                                (k <= kElkanMaxK) && (n * k <= kElkanNKLimit) && (k >= 2);
 
-    bool ranPlex = false;
+    const bool ranPlex = [&] {
 #ifdef CLUSTERING_USE_AVX2
-    if constexpr (std::is_same_v<T, float>) {
-      // The direct/fused assignment family runs every iteration inside one persistent-worker
-      // plex: workers stay spin-resident across phases and the serial glue rides the
-      // pre-phase hook, dropping the per-iteration fork/join. Chunked shapes join under
-      // Hamerly: phase 0 carries the full chunked GEMM assignment, later phases the
-      // bounds-aware row scan. Elkan and non-Hamerly chunked shapes keep the per-iteration
-      // dispatch below, as do iterations too small to amortize the per-phase epoch cost,
-      // where the dispatcher's small-work gates win.
-      constexpr std::size_t kMinPlexElems = std::size_t{1} << 16;
-      const bool plexChunkedHamerly = hamerlyEligible && d > math::defaults::pairwiseArgminMaxD;
-      if (pool.pool != nullptr && workerCount > 1 && maxIter > 0 && (n * d >= kMinPlexElems) &&
-          (assignmentProducesDirectMinDistSq(X, centroids) ||
-           assignmentUsesFusedArgmin(X, centroids) || plexChunkedHamerly)) {
-        runPlexLoop(X, centroids, outLabels, k, maxIter, shiftSqThreshold, useKahan,
-                    hamerlyEligible, pool, iter, converged);
-        ranPlex = true;
+      if constexpr (std::is_same_v<T, float>) {
+        // The direct/fused assignment family runs every iteration inside one persistent-worker
+        // plex: workers stay spin-resident across phases and the serial glue rides the
+        // pre-phase hook, dropping the per-iteration fork/join. Chunked shapes join under
+        // Hamerly: phase 0 carries the full chunked GEMM assignment, later phases the
+        // bounds-aware row scan. Elkan and non-Hamerly chunked shapes keep the per-iteration
+        // dispatch below, as do iterations too small to amortize the per-phase epoch cost,
+        // where the dispatcher's small-work gates win.
+        constexpr std::size_t kMinPlexElems = std::size_t{1} << 16;
+        const bool plexChunkedHamerly = hamerlyEligible && d > math::defaults::pairwiseArgminMaxD;
+        if (pool.pool != nullptr && workerCount > 1 && maxIter > 0 && (n * d >= kMinPlexElems) &&
+            (assignmentProducesDirectMinDistSq(X, centroids) ||
+             assignmentUsesFusedArgmin(X, centroids) || plexChunkedHamerly)) {
+          runPlexLoop(X, centroids, outLabels, k, maxIter, shiftSqThreshold, useKahan,
+                      hamerlyEligible, pool, iter, converged);
+          return true;
+        }
       }
-    }
 #endif
+      return false;
+    }();
 
     while (!ranPlex && iter < maxIter) {
       std::memcpy(m_centroidsOld.data(), centroids.data(),
