@@ -47,9 +47,17 @@ target_include_directories(
 )
 target_compile_features(clustering_header_lib INTERFACE cxx_std_20)
 target_link_libraries(clustering_header_lib INTERFACE citor::citor)
+# MSVC gives every inline function and template instantiation its own section.
+# A Debug build drops none of them, and a file that includes dbscan.h then
+# needs more sections than a default object file holds (error C1128).
+target_compile_options(
+    clustering_header_lib
+    INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
 
-# Top-level-only: enforce -Wall -Wextra -Werror on our executables.
-# Consumers that pull us in as a subdirectory do not inherit these flags.
+# Top-level-only: enforce -Wall -Wextra -Werror (/W4 /WX with MSVC) on our
+# executables. Consumers that pull us in as a subdirectory do not inherit
+# these flags.
 add_library(clustering_warnings INTERFACE)
 if(CLUSTERING_IS_TOP_LEVEL)
     target_compile_options(
@@ -57,6 +65,13 @@ if(CLUSTERING_IS_TOP_LEVEL)
         INTERFACE
             $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wall;-Wextra;-Werror>
             $<$<CXX_COMPILER_ID:GNU>:-Wno-ignored-attributes>
+            $<$<CXX_COMPILER_ID:MSVC>:/W4>
+            # No /WX in a Debug build while the citor pin is at or below
+            # 0.6.6: its thread_pool.h has code that MSVC reports as
+            # unreachable (C4702) in Debug builds only, and the report comes
+            # from the code generator, which ignores that the header is
+            # external.
+            $<$<AND:$<CXX_COMPILER_ID:MSVC>,$<NOT:$<CONFIG:Debug>>>:/WX>
     )
 endif()
 
