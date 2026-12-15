@@ -442,31 +442,7 @@ TEST(KMeansEndToEnd, LabelsMatchBruteForceArgminAtMidDim) {
   KMeans<float> km(k, 1);
   km.run(b.X, 100, 1e-4F, 42U);
 
-  const auto &centroids = km.centroids();
-  const auto &labels = km.labels();
-  ASSERT_EQ(centroids.dim(0), k);
-  ASSERT_EQ(centroids.dim(1), d);
-  ASSERT_EQ(labels.dim(0), n);
-
-  double refInertia = 0.0;
-  for (std::size_t i = 0; i < n; ++i) {
-    float bestVal = std::numeric_limits<float>::infinity();
-    std::int32_t bestIdx = 0;
-    for (std::size_t j = 0; j < k; ++j) {
-      float s = 0.0F;
-      for (std::size_t t = 0; t < d; ++t) {
-        const float diff = b.X(i, t) - centroids(j, t);
-        s += diff * diff;
-      }
-      if (s < bestVal) {
-        bestVal = s;
-        bestIdx = static_cast<std::int32_t>(j);
-      }
-    }
-    EXPECT_EQ(labels(i), bestIdx) << "i=" << i;
-    refInertia += static_cast<double>(bestVal);
-  }
-  EXPECT_NEAR(km.inertia(), refInertia, std::max(1.0, refInertia) * 1e-5);
+  expectLabelsAndInertiaMatchBruteForce(b.X, km.centroids(), km.labels(), km.inertia());
 }
 
 // Exercises small dimension fits across serial and threaded pools. On targets without AVX2 these
@@ -536,6 +512,140 @@ TEST(KMeansEndToEnd, UnalignedBorrowAndAlignedReuseAtSmallDim) {
     expectLabelsAndInertiaMatchBruteForce(unalignedX, kmThreadedReuse.centroids(),
                                           kmThreadedReuse.labels(), kmThreadedReuse.inertia());
     EXPECT_GT(purity(kmThreadedReuse.labels(), b.truth, k), 0.95) << "d=" << d;
+  }
+}
+
+// Exercises chunked assignment followed by Hamerly pruning on dense uniform random data where
+// clusters share tight boundaries: unaligned X forces the chunked path at d=4, and d*k == 128
+// activates Hamerly for iterations >= 1. Compares per-point squared distances with a relative
+// tolerance because exact labels can differ on near ties.
+TEST(KMeansEndToEnd, UnalignedUniformSmallDimChunkedThenHamerly) {
+  constexpr std::size_t n = 1000;
+  constexpr std::size_t d = 4;
+  constexpr std::size_t k = 32;
+  clustering::math::OwnedPool pool(4);
+
+  NDArray<float, 1> storage({(n * d) + 1});
+  std::mt19937 gen(2029U);
+  std::uniform_real_distribution<float> dist(-1.0F, 1.0F);
+  for (std::size_t i = 0; i < n * d; ++i) {
+    storage(i + 1) = dist(gen);
+  }
+  const float *unalignedPtr = storage.data() + 1;
+  const auto unalignedX = NDArray<float, 2>::borrow(unalignedPtr, {n, d});
+  ASSERT_FALSE(unalignedX.isAligned<32>());
+
+  const auto checkDistancesRelative = [&](const KMeans<float> &km) {
+    const auto &centroids = km.centroids();
+    const auto &labels = km.labels();
+    ASSERT_EQ(centroids.dim(0), k);
+    ASSERT_EQ(centroids.dim(1), d);
+    ASSERT_EQ(labels.dim(0), n);
+    EXPECT_GT(km.nIter(), 1U);
+
+    double refInertia = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::int32_t lbl = labels(i);
+      ASSERT_GE(lbl, 0) << "i=" << i;
+      ASSERT_LT(static_cast<std::size_t>(lbl), k) << "i=" << i;
+
+      double bestDistSq = std::numeric_limits<double>::infinity();
+      double assignedDistSq = 0.0;
+      for (std::size_t j = 0; j < k; ++j) {
+        double s = 0.0;
+        for (std::size_t t = 0; t < d; ++t) {
+          const double diff =
+              static_cast<double>(unalignedX(i, t)) - static_cast<double>(centroids(j, t));
+          s += diff * diff;
+        }
+        if (s < bestDistSq) {
+          bestDistSq = s;
+        }
+        if (static_cast<std::size_t>(lbl) == j) {
+          assignedDistSq = s;
+        }
+      }
+      EXPECT_LE(assignedDistSq, (bestDistSq * (1.0 + 1e-4)) + 1e-5) << "i=" << i;
+      refInertia += bestDistSq;
+    }
+    EXPECT_TRUE(std::isfinite(km.inertia()));
+    EXPECT_GE(km.inertia(), 0.0);
+    EXPECT_NEAR(km.inertia(), refInertia, std::max(1.0, refInertia) * 1e-4);
+  };
+
+  KMeans<float> kmSerial(k, 1);
+  kmSerial.run(unalignedX, 50, 1e-4F, 42U);
+  checkDistancesRelative(kmSerial);
+
+  KMeans<float> kmThreaded(k, 4, pool);
+  kmThreaded.run(unalignedX, 50, 1e-4F, 42U);
+  checkDistancesRelative(kmThreaded);
+}
+
+// Exercises LloydFusedGemm<float> with 32-byte-aligned X and a borrowed, unaligned centroid buffer
+// at small d (both direct and fused AVX2 regimes). The predicates gate on both X and centroid
+// alignment, so unaligned centroids must route through the chunked fallback without corrupting
+// scratch, including when reusing one policy instance across aligned and unaligned centroids.
+TEST(KMeansLloydFloat, UnalignedBorrowedCentroidsAtSmallDim) {
+  constexpr std::size_t n = 400;
+  constexpr std::size_t k = 5;
+  clustering::math::OwnedPool pool(4);
+
+  for (const std::size_t d : {std::size_t{4}, std::size_t{12}}) {
+    const Blobs b = makeBlobs(n, d, k, 0.5F, static_cast<std::uint32_t>(800U + d));
+    ASSERT_TRUE(b.X.isAligned<32>());
+
+    const auto fillInitialCentroids = [d](NDArray<float, 2> &centroids) {
+      for (std::size_t c = 0; c < k; ++c) {
+        for (std::size_t t = 0; t < d; ++t) {
+          centroids(c, t) = (t == 0) ? (static_cast<float>(c * 50) + 4.0F) : 1.0F;
+        }
+      }
+    };
+
+    clustering::kmeans::LloydFusedGemm<float> lloyd;
+    NDArray<std::int32_t, 1> labels({n});
+
+    // Warm on aligned centroids first, then switch the same policy to borrowed unaligned centroids.
+    NDArray<float, 2> alignedCentroids({k, d});
+    ASSERT_TRUE(alignedCentroids.isAligned<32>());
+    fillInitialCentroids(alignedCentroids);
+    double inertiaAligned = 0.0;
+    std::size_t nIterAligned = 0;
+    bool convergedAligned = false;
+    lloyd.run(b.X, alignedCentroids, k, 100, 1e-4F, clustering::math::Pool{nullptr}, labels,
+              inertiaAligned, nIterAligned, convergedAligned);
+    EXPECT_TRUE(convergedAligned) << "d=" << d;
+
+    NDArray<float, 1> serialStorage({(k * d) + 1});
+    auto unalignedCentroidsSerial = NDArray<float, 2>::borrow(serialStorage.data() + 1, {k, d});
+    ASSERT_FALSE(unalignedCentroidsSerial.isAligned<32>());
+    fillInitialCentroids(unalignedCentroidsSerial);
+
+    double inertiaSerial = 0.0;
+    std::size_t nIterSerial = 0;
+    bool convergedSerial = false;
+    lloyd.run(b.X, unalignedCentroidsSerial, k, 100, 1e-4F, clustering::math::Pool{nullptr}, labels,
+              inertiaSerial, nIterSerial, convergedSerial);
+    EXPECT_TRUE(convergedSerial) << "d=" << d;
+    EXPECT_GT(nIterSerial, 0U) << "d=" << d;
+    expectLabelsAndInertiaMatchBruteForce(b.X, unalignedCentroidsSerial, labels, inertiaSerial);
+    EXPECT_GT(purity(labels, b.truth, k), 0.95) << "d=" << d;
+
+    NDArray<float, 1> threadedStorage({(k * d) + 1});
+    auto unalignedCentroidsThreaded = NDArray<float, 2>::borrow(threadedStorage.data() + 1, {k, d});
+    ASSERT_FALSE(unalignedCentroidsThreaded.isAligned<32>());
+    fillInitialCentroids(unalignedCentroidsThreaded);
+
+    double inertiaThreaded = 0.0;
+    std::size_t nIterThreaded = 0;
+    bool convergedThreaded = false;
+    lloyd.run(b.X, unalignedCentroidsThreaded, k, 100, 1e-4F, clustering::math::Pool{&pool}, labels,
+              inertiaThreaded, nIterThreaded, convergedThreaded);
+    EXPECT_TRUE(convergedThreaded) << "d=" << d;
+    EXPECT_GT(nIterThreaded, 0U) << "d=" << d;
+    expectLabelsAndInertiaMatchBruteForce(b.X, unalignedCentroidsThreaded, labels, inertiaThreaded);
+    EXPECT_GT(purity(labels, b.truth, k), 0.95) << "d=" << d;
   }
 }
 

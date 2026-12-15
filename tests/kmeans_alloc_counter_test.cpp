@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -55,6 +56,32 @@ TEST(KMeansAllocCounter, NoAllocationInWarmRunAtMidDim) {
   constexpr std::size_t d = 32;
   constexpr std::size_t k = 64;
   const NDArray<float, 2> X = makeData(n, d, 123U);
+
+  KMeans<float> km(k, 1);
+  km.run(X, 20, 1e-4F, 13U);
+
+  auto &counter = clustering::detail::alignedAllocCallCount();
+  const std::uint64_t before = counter.load(std::memory_order_relaxed);
+  km.run(X, 20, 1e-4F, 17U);
+  const std::uint64_t after = counter.load(std::memory_order_relaxed);
+
+  EXPECT_EQ(after, before) << "warm run allocated " << (after - before) << " times";
+}
+
+// Unaligned input at small d routes through the chunked materialized fallback on AVX2 targets and
+// non-AVX2 builds alike. Warm iterations reuse the pre-sized chunk scratch with zero alignedAlloc
+// calls.
+TEST(KMeansAllocCounter, NoAllocationInWarmRunUnalignedSmallDim) {
+  constexpr std::size_t n = 1000;
+  constexpr std::size_t d = 4;
+  constexpr std::size_t k = 64;
+  const NDArray<float, 2> alignedX = makeData(n, d, 123U);
+
+  NDArray<float, 1> storage({(n * d) + 1});
+  std::copy_n(alignedX.data(), n * d, storage.data() + 1);
+  const float *unalignedPtr = storage.data() + 1;
+  const auto X = NDArray<float, 2>::borrow(unalignedPtr, {n, d});
+  ASSERT_FALSE(X.isAligned<32>());
 
   KMeans<float> km(k, 1);
   km.run(X, 20, 1e-4F, 13U);

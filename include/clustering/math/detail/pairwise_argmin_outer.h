@@ -54,10 +54,9 @@ template <class T> inline void packCSqNorms(const T *cSqNorms, std::size_t k, T 
 }
 
 /**
- * @brief Minimum byte count of the packed-B scratch that
- *        @ref pairwiseArgminOuterAvx2F32WithScratch expects.
+ * @brief Minimum element count of the packed-B scratch for the flat fused-argmin layout.
  *
- * Sized at `ceil(k / Nr)` * Nr * d floats. Callers that amortize assignment across many
+ * Sized at `ceil(k / Nr) * Nr * d` floats. Callers that amortize assignment across many
  * iterations size this once at shape-change time so each assignment reuses the buffer.
  */
 inline std::size_t packedBScratchSizeFloats(std::size_t k, std::size_t d) noexcept {
