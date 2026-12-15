@@ -191,17 +191,18 @@ inline void radiusScanSoa(const T *qp, const T *leaf_soa, std::size_t count, std
         sink(p);
       }
     }
-    return;
-  }
+  } else
 #endif
-  for (std::size_t p = 0; p < count; ++p) {
-    T s = T{0};
-    for (std::size_t f = 0; f < d; ++f) {
-      const T diff = leaf_soa[(f * count) + p] - qp[f];
-      s += diff * diff;
-    }
-    if (s <= radius_sq) {
-      sink(p);
+  {
+    for (std::size_t p = 0; p < count; ++p) {
+      T s = T{0};
+      for (std::size_t f = 0; f < d; ++f) {
+        const T diff = leaf_soa[(f * count) + p] - qp[f];
+        s += diff * diff;
+      }
+      if (s <= radius_sq) {
+        sink(p);
+      }
     }
   }
 }
@@ -290,11 +291,12 @@ inline void radiusScanSoaPair(const T *qp0, const T *qp1, const T *leaf_soa, std
         emit1(p);
       }
     }
-    return;
-  }
+  } else
 #endif
-  radiusScanSoa(qp0, leaf_soa, count, d, radius_sq, emit0);
-  radiusScanSoa(qp1, leaf_soa, count, d, radius_sq, emit1);
+  {
+    radiusScanSoa(qp0, leaf_soa, count, d, radius_sq, emit0);
+    radiusScanSoa(qp1, leaf_soa, count, d, radius_sq, emit1);
+  }
 }
 
 } // namespace clustering::math::detail

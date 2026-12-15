@@ -399,10 +399,11 @@ private:
 #ifdef CLUSTERING_USE_AVX2
         if constexpr (std::is_same_v<T, float>) {
           outIdx[t] = lo + inverseCdfPickInBlock8F32(q + lo, rem);
-          continue;
-        }
+        } else
 #endif
-        outIdx[t] = inverseCdfPickInRange(q, lo, lo + kCdfBlockElems, rem);
+        {
+          outIdx[t] = inverseCdfPickInRange(q, lo, lo + kCdfBlockElems, rem);
+        }
       } else {
         outIdx[t] = inverseCdfPickInRange(q, lo, n, rem);
       }
@@ -418,30 +419,31 @@ private:
 #ifdef CLUSTERING_USE_AVX2
     if constexpr (std::is_same_v<T, float>) {
       minDistBatchedAvx2F32(xData, d, yIdx, qCount, centroids, cCount, out);
-      return;
-    }
+    } else
 #endif
-    for (std::size_t t = 0; t < qCount; ++t) {
-      const T *qrow = xData + (yIdx[t] * d);
-      T best = std::numeric_limits<T>::infinity();
-      // Block of 4 to amortise the hsum.
-      alignas(16) std::array<T, 4> blockOut{};
-      std::size_t j = 0;
-      for (; j + 4 <= cCount; j += 4) {
-        sqDistancesAosBlock<T>(qrow, centroids + (j * d), 4, d, blockOut.data());
-        for (std::size_t r = 0; r < 4; ++r) {
-          if (blockOut[r] < best) {
-            best = blockOut[r];
+    {
+      for (std::size_t t = 0; t < qCount; ++t) {
+        const T *qrow = xData + (yIdx[t] * d);
+        T best = std::numeric_limits<T>::infinity();
+        // Block of 4 to amortise the hsum.
+        alignas(16) std::array<T, 4> blockOut{};
+        std::size_t j = 0;
+        for (; j + 4 <= cCount; j += 4) {
+          sqDistancesAosBlock<T>(qrow, centroids + (j * d), 4, d, blockOut.data());
+          for (std::size_t r = 0; r < 4; ++r) {
+            if (blockOut[r] < best) {
+              best = blockOut[r];
+            }
           }
         }
-      }
-      for (; j < cCount; ++j) {
-        const T dsq = sqEuclideanRowPtr(qrow, centroids + (j * d), d);
-        if (dsq < best) {
-          best = dsq;
+        for (; j < cCount; ++j) {
+          const T dsq = sqEuclideanRowPtr(qrow, centroids + (j * d), d);
+          if (dsq < best) {
+            best = dsq;
+          }
         }
+        out[t] = best;
       }
-      out[t] = best;
     }
   }
 

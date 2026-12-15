@@ -19,7 +19,7 @@ NDArray<T, 2> generateRandomPoints(size_t num_points, size_t dims) {
   NDArray<T, 2> points({num_points, dims});
   for (size_t i = 0; i < num_points; ++i) {
     for (size_t j = 0; j < dims; ++j) {
-      points[i][j] = dis(gen);
+      points[i][j] = static_cast<T>(dis(gen));
     }
   }
 
@@ -34,7 +34,7 @@ NDArray<T, 1> generateRandomQueryPoint(size_t dimensions) {
 
   NDArray<T, 1> queryPoint({dimensions});
   for (size_t j = 0; j < dimensions; ++j) {
-    queryPoint[j] = dis(gen);
+    queryPoint[j] = static_cast<T>(dis(gen));
   }
 
   return queryPoint;
