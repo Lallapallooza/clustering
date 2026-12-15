@@ -35,7 +35,7 @@ CPMAddPackage(
 target_link_libraries(MyTarget PRIVATE clustering::clustering)
 ```
 
-Consumers get the `clustering::clustering` INTERFACE target with `-mavx2 -mfma` and the `CLUSTERING_USE_AVX2` compile definition. Tests, benchmarks, the demo, install rules, and clang-tidy default to **OFF** when pulled in as a dependency.
+Consumers get the `clustering::clustering` INTERFACE target with `-mavx2 -mfma` (`/arch:AVX2` with MSVC) and the `CLUSTERING_USE_AVX2` compile definition. Tests, benchmarks, the demo, install rules, and clang-tidy default to **OFF** when pulled in as a dependency.
 
 ### Install (add_subdirectory)
 
@@ -94,7 +94,7 @@ pip install clustering-cpp
 
 The PyPI project is named `clustering-cpp`. The module you import is `clustering`.
 
-Wheels are published for CPython 3.10 and later on x86-64 Linux. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
+Wheels are published for CPython 3.10 and later on x86-64 Linux and x86-64 Windows. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
 
 ## Install (Python, via uv from GitHub)
 
@@ -248,7 +248,7 @@ All default **ON** when this is the top-level project and **OFF** when consumed 
 | `CLUSTERING_BUILD_BENCHMARK` | ON (top-level) | Google Benchmark targets (`kdtree_benchmark`, `gemm_benchmark`, `kmeans_benchmark`, `dbscan_benchmark`, `nn_descent_benchmark`). |
 | `CLUSTERING_BUILD_TESTS` | ON (top-level) | GoogleTest target and the `tests/` subtree. |
 | `CLUSTERING_ENABLE_CLANG_TIDY` | ON (top-level) | Per-target clang-tidy wiring. Not a pre-commit hook. |
-| `CLUSTERING_USE_AVX2` | auto-detected | `-mavx2 -mfma` + `CLUSTERING_USE_AVX2` define on the interface target. |
+| `CLUSTERING_USE_AVX2` | auto-detected | `-mavx2 -mfma` (`/arch:AVX2` with MSVC) + `CLUSTERING_USE_AVX2` define on the interface target. |
 | `CLUSTERING_BUILD_WITH_SANITIZER` | OFF | Adds `-fsanitize=thread -fno-omit-frame-pointer`. |
 | `CLUSTERING_BUILD_DOCS` | OFF | Builds this API documentation site via Doxygen. |
 
