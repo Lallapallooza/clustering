@@ -89,8 +89,10 @@ target_link_libraries(MyTarget PRIVATE clustering::clustering)
 ## Install (Python, from PyPI)
 
 ```bash
-pip install clustering
+pip install clustering-cpp
 ```
+
+The PyPI project is named `clustering-cpp`. The module you import is `clustering`.
 
 Wheels are published for CPython 3.10 and later on x86-64 Linux. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
 
@@ -99,13 +101,13 @@ Wheels are published for CPython 3.10 and later on x86-64 Linux. They need a CPU
 The Python binding is built through scikit-build-core + nanobind. Install straight from a release tag with `uv`:
 
 ```bash
-uv pip install "clustering @ git+https://github.com/Lallapallooza/clustering.git@v0.12.0"
+uv pip install "clustering-cpp @ git+https://github.com/Lallapallooza/clustering.git@v0.12.0"
 ```
 
 Or from `main`:
 
 ```bash
-uv pip install "clustering @ git+https://github.com/Lallapallooza/clustering.git"
+uv pip install "clustering-cpp @ git+https://github.com/Lallapallooza/clustering.git"
 ```
 
 The build needs a C++20 toolchain (`clang++-18` or `g++-13`), CMake >= 3.22, and Ninja; everything else is wheeled.

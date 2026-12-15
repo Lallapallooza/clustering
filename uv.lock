@@ -130,7 +130,7 @@ wheels = [
 ]
 
 [[package]]
-name = "clustering"
+name = "clustering-cpp"
 version = "0.12.0"
 source = { editable = "." }
 dependencies = [

@@ -3,7 +3,7 @@ requires = ["scikit-build-core>=0.11", "nanobind>=2.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "clustering"
+name = "clustering-cpp"
 version = "0.12.0"
 description = "Fast DBSCAN, HDBSCAN and k-means for NumPy arrays, backed by a header-only C++20 library"
 readme = "README.md"
@@ -95,26 +95,19 @@ version_files = [
 cmake.source-dir = "python"
 cmake.build-type = "Release"
 wheel.packages = ["python/clustering"]
-# The sdist carries only what the extension build reads.
-sdist.exclude = [
-    "/.github",
-    "/.clang-format",
-    "/.clang-tidy",
-    "/.clangd",
-    "/.gitlint",
-    "/.pre-commit-config.yaml",
-    "/CMakeLists.txt",
-    "/app",
-    "/benchmark",
-    "/cpm-package-lock.cmake",
-    "/docs",
-    "/packaging",
-    "/pybench",
-    "/resources",
-    "/scripts",
-    "/tests",
-    "/tools",
-    "/uv.lock",
+# The sdist carries only what the extension build reads. Everything at the top
+# level is left out unless sdist.include names it, so a new folder or a build
+# output such as wheelhouse/ cannot end up in the package.
+sdist.exclude = ["/*"]
+sdist.include = [
+    "/LICENSE",
+    "/README.md",
+    "/cmake",
+    "/include",
+    "/pyproject.toml",
+    "/python/CMakeLists.txt",
+    "/python/clustering/*.py",
+    "/python/src",
 ]
 
 [tool.scikit-build.cmake.define]

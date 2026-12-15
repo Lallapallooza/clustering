@@ -27,7 +27,7 @@ if _BUILT_WITH_AVX2:
 from ._clustering import dbscan, hdbscan, kmeans  # noqa: E402
 
 try:
-    __version__ = version("clustering")
+    __version__ = version("clustering-cpp")
 except PackageNotFoundError:
     __version__ = "0+unknown"
 

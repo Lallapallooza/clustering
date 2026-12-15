@@ -391,7 +391,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14
           python -m venv /tmp/sdist-venv
-          /tmp/sdist-venv/bin/pip install wheelhouse/clustering-*.tar.gz
+          /tmp/sdist-venv/bin/pip install wheelhouse/clustering_cpp-*.tar.gz
           cd /tmp
           /tmp/sdist-venv/bin/python -c "import clustering; print(clustering.__version__)"
       - uses: actions/upload-artifact@v4
