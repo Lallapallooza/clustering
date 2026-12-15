@@ -9,6 +9,15 @@ on:
     workflows: ["CI"]
     branches: [main]
     types: [completed]
+  # Manual run: publish an existing tag to PyPI. Use it to retry a failed
+  # upload. A tag from before the `clustering` Python package existed cannot
+  # be published this way.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish to PyPI, for example v0.13.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -27,6 +36,9 @@ jobs:
       && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
+    outputs:
+      bumped: ${{ steps.bump.outputs.bumped }}
+      tag: ${{ steps.bump.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,3 +143,58 @@ jobs:
             fi
           } > /tmp/notes.md
           gh release create "$TAG" --title "$TAG" --notes-file /tmp/notes.md
+
+  # Build the PyPI files for the tag this run released: the tag the bump job
+  # pushed, a hand-pushed tag, or the tag named in a manual run. Both release
+  # jobs are skipped in some runs, so the condition names each case.
+  build-dist:
+    name: build wheels and sdist
+    needs: [bump-and-release, release-on-tag]
+    if: >-
+      !cancelled()
+      && (
+        github.event_name == 'workflow_dispatch'
+        || needs.release-on-tag.result == 'success'
+        || (needs.bump-and-release.result == 'success'
+            && needs.bump-and-release.outputs.bumped == 'true')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || needs.bump-and-release.outputs.tag || github.ref_name }}
+      - name: Build and test the wheels
+        uses: pypa/cibuildwheel@v4.4.0
+      - name: Build the sdist
+        run: pipx run build --sdist --outdir wheelhouse
+      - name: Check the metadata PyPI will read
+        run: pipx run twine check --strict wheelhouse/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: wheelhouse/*
+          if-no-files-found: error
+
+  # Upload with PyPI trusted publishing, so no token is stored in the
+  # repository. PyPI accepts the upload only from this workflow file and this
+  # environment: both names must match the publisher configured on pypi.org.
+  publish-pypi:
+    name: publish to PyPI
+    needs: build-dist
+    if: ${{ !cancelled() && needs.build-dist.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/clustering-cpp/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

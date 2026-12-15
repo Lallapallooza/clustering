@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-from _clustering import hdbscan as cpp_hdbscan
+from clustering import hdbscan as cpp_hdbscan
 from sklearn.cluster import HDBSCAN
 
 from pybench.recipe import DatasetSpec, Recipe

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
-from _clustering import dbscan as cpp_dbscan
+from clustering import dbscan as cpp_dbscan
 from sklearn.cluster import DBSCAN
 
 from pybench.recipe import DatasetSpec, Recipe

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 
 import numpy as np
-from _clustering import kmeans as cpp_kmeans
+from clustering import kmeans as cpp_kmeans
 from sklearn.cluster import KMeans
 
 from pybench.alignment import as_aligned

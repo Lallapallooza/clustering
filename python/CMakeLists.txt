@@ -36,6 +36,23 @@ target_compile_definitions(
 if(CLUSTERING_COMPILER_SUPPORTS_AVX2)
     target_compile_options(_clustering PRIVATE -mavx2 -mfma)
     target_compile_definitions(_clustering PRIVATE CLUSTERING_USE_AVX2)
+    set(CLUSTERING_PY_AVX2 "True")
+else()
+    set(CLUSTERING_PY_AVX2 "False")
 endif()
 
-install(TARGETS _clustering LIBRARY DESTINATION .)
+# The package reads this before it loads the extension, so an AVX2 build can
+# refuse a CPU without AVX2 instead of crashing on an illegal instruction.
+file(
+    WRITE "${CMAKE_CURRENT_BINARY_DIR}/_build_config.py"
+    "\"\"\"Build settings recorded by CMake. Generated file.\"\"\"\n\n"
+    "AVX2 = ${CLUSTERING_PY_AVX2}\n"
+)
+
+# The extension and the generated file go inside the clustering package that
+# scikit-build-core copies from python/clustering.
+install(TARGETS _clustering LIBRARY DESTINATION clustering)
+install(
+    FILES "${CMAKE_CURRENT_BINARY_DIR}/_build_config.py"
+    DESTINATION clustering
+)
