@@ -132,31 +132,17 @@ int main() {
 }
 ```
 
-A query model that needs runtime configuration can be created with the factory overload:
+A query model whose constructor needs runtime configuration goes through the factory overload of
+`run`. Here `MyToroidalIndex` stands for your own index type, and `periods` for its configuration:
 
 ```cpp
-#include <array>
-#include "clustering/dbscan.h"
-#include "my_toroidal_index.h"
-
-clustering::NDArray<float, 2> points({numPoints, 2});
-// ... fill coordinates in a periodic grid ...
-
-const std::array<float, 2> periods{
-    static_cast<float>(gridRows),
-    static_cast<float>(gridColumns),
-};
-
 clustering::DBSCAN<float, MyToroidalIndex> dbscan(/*eps=*/1.5f, /*minPts=*/3);
-dbscan.run(points, [periods](const auto &input, clustering::math::Pool pool) {
-  return MyToroidalIndex(input, periods, pool);
+dbscan.run(points, [&](const clustering::NDArray<float, 2> &X, clustering::math::Pool pool) {
+  return MyToroidalIndex(X, periods, pool);
 });
 ```
 
-The factory is called once for each non-empty fit. It must return the query-model type selected as
-the second `DBSCAN` template argument, and the returned model may borrow the input only for the
-duration of `run`. Capture runtime configuration by value when the model needs it to remain stable
-throughout the fit.
+The factory runs once for each non-empty fit and must return the `DBSCAN` query-model type.
 
 ### HDBSCAN
 
