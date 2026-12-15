@@ -50,8 +50,13 @@ file(
 
 # The extension and the generated file go inside the clustering package that
 # scikit-build-core copies from python/clustering.
-install(TARGETS _clustering LIBRARY DESTINATION clustering)
+# The wheel takes only the `python` component (install.components in
+# pyproject.toml). Without it the wheel also carries the install rules of
+# citor: its headers and CMake package files, as top-level `include` and `lib`
+# folders in site-packages.
+install(TARGETS _clustering LIBRARY DESTINATION clustering COMPONENT python)
 install(
     FILES "${CMAKE_CURRENT_BINARY_DIR}/_build_config.py"
     DESTINATION clustering
+    COMPONENT python
 )

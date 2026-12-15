@@ -94,6 +94,9 @@ version_files = [
 [tool.scikit-build]
 cmake.source-dir = "python"
 cmake.build-type = "Release"
+# Install only the extension's own component: citor's install rules would put
+# its headers into the wheel.
+install.components = ["python"]
 wheel.packages = ["python/clustering"]
 # The sdist carries only what the extension build reads. Everything at the top
 # level is left out unless sdist.include names it, so a new folder or a build
