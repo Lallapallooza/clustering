@@ -46,13 +46,17 @@ struct CoreAdjacency {
  * (tree walk for low dim, blocked pairwise for high dim). Carrying the core threshold into
  * the query lets a backend skip materializing edge halves no consumer reads.
  *
+ * The concept places no requirement on construction. @c DBSCAN builds the index itself when the
+ * index is constructible from the point cloud, or from the point cloud and a worker pool.
+ * An index with any other constructor is built by the caller through the factory overload of
+ * the DBSCAN fit.
+ *
  * @tparam Q Candidate index type.
  * @tparam T Element type of the point cloud.
  */
 template <class Q, class T>
-concept RangeIndex = std::constructible_from<Q, const NDArray<T, 2> &> &&
-                     requires(const Q &q, T radius, std::size_t minPts, math::Pool pool) {
-                       { q.query(radius, minPts, pool) } -> std::same_as<CoreAdjacency>;
-                     };
+concept RangeIndex = requires(const Q &q, T radius, std::size_t minPts, math::Pool pool) {
+  { q.query(radius, minPts, pool) } -> std::same_as<CoreAdjacency>;
+};
 
 } // namespace clustering::index

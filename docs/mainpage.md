@@ -124,13 +124,25 @@ int main() {
   clustering::NDArray<float, 2> points({numPoints, dimensions});
   // ... fill points ...
 
-  clustering::DBSCAN<float> dbscan(points, /*eps=*/0.5f, /*minPts=*/5, /*nJobs=*/4);
-  dbscan.run();
+  clustering::DBSCAN<float> dbscan(/*eps=*/0.5f, /*minPts=*/5, /*nJobs=*/4);
+  dbscan.run(points);
 
   std::cout << "labels:     " << dbscan.labels().dim(0) << '\n';
   std::cout << "n_clusters: " << dbscan.nClusters() << '\n';
 }
 ```
+
+A query model whose constructor needs runtime configuration goes through the factory overload of
+`run`. Here `MyToroidalIndex` stands for your own index type, and `periods` for its configuration:
+
+```cpp
+clustering::DBSCAN<float, MyToroidalIndex> dbscan(/*eps=*/1.5f, /*minPts=*/3);
+dbscan.run(points, [&](const clustering::NDArray<float, 2> &X, clustering::math::Pool pool) {
+  return MyToroidalIndex(X, periods, pool);
+});
+```
+
+The factory runs once for each non-empty fit and must return the `DBSCAN` query-model type.
 
 ### HDBSCAN
 
