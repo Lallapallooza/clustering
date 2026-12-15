@@ -361,3 +361,41 @@ jobs:
             -DCLUSTERING_SOURCE_DIR="$GITHUB_WORKSPACE"
           cmake --build /tmp/clustering-cpm -j
           /tmp/clustering-cpm/consumer
+
+  # The only job that compiles the Python extension. It builds one wheel the
+  # way the release workflow does, runs the binding tests against it, and
+  # builds a second wheel from the sdist to prove the sdist is complete. The
+  # release workflow builds every supported Python version.
+  python-wheel:
+    name: python wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test one wheel
+        uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: cp312-manylinux_x86_64
+      - name: Build the sdist
+        run: pipx run build --sdist --outdir wheelhouse
+      - name: Check the metadata PyPI will read
+        run: pipx run twine check --strict wheelhouse/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build a wheel from the sdist
+        env:
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14
+          python -m venv /tmp/sdist-venv
+          /tmp/sdist-venv/bin/pip install wheelhouse/clustering-*.tar.gz
+          cd /tmp
+          /tmp/sdist-venv/bin/python -c "import clustering; print(clustering.__version__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: wheelhouse/*
+          retention-days: 7
