@@ -65,13 +65,7 @@ if(CLUSTERING_IS_TOP_LEVEL)
         INTERFACE
             $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wall;-Wextra;-Werror>
             $<$<CXX_COMPILER_ID:GNU>:-Wno-ignored-attributes>
-            $<$<CXX_COMPILER_ID:MSVC>:/W4>
-            # No /WX in a Debug build while the citor pin is at or below
-            # 0.6.6: its thread_pool.h has code that MSVC reports as
-            # unreachable (C4702) in Debug builds only, and the report comes
-            # from the code generator, which ignores that the header is
-            # external.
-            $<$<AND:$<CXX_COMPILER_ID:MSVC>,$<NOT:$<CONFIG:Debug>>>:/WX>
+            $<$<CXX_COMPILER_ID:MSVC>:/W4;/WX>
     )
 endif()
 
