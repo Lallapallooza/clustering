@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <type_traits>
 
@@ -52,7 +53,7 @@ inline void bankWeightBlockSums(const T *weights, std::size_t n, std::size_t blo
   const __m256 lowTot = _mm256_shuffle_ps(lowDup, lowDup, 0xFF);
   const __m256 prefix = _mm256_add_ps(s2, _mm256_blend_ps(_mm256_setzero_ps(), lowTot, 0xF0));
   const int mask = _mm256_movemask_ps(_mm256_cmp_ps(prefix, _mm256_set1_ps(rem), _CMP_GT_OQ));
-  return (mask != 0) ? static_cast<std::size_t>(__builtin_ctz(static_cast<unsigned>(mask)))
+  return (mask != 0) ? static_cast<std::size_t>(std::countr_zero(static_cast<unsigned>(mask)))
                      : std::size_t{7};
 }
 #endif

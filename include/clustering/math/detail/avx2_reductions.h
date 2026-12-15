@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "clustering/compiler.h"
 #include "clustering/math/pairwise.h"
 
 #ifdef CLUSTERING_USE_AVX2
@@ -25,7 +26,7 @@ namespace clustering::math::detail {
  * @return Sum of the inputs.
  */
 template <class T>
-[[gnu::always_inline]] inline T sumReduceAvx2(const T *p, std::size_t n) noexcept {
+CLUSTERING_ALWAYS_INLINE inline T sumReduceAvx2(const T *p, std::size_t n) noexcept {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "sumReduceAvx2 requires float or double");
 #ifdef CLUSTERING_USE_AVX2
@@ -83,7 +84,7 @@ template <class T>
  * @param b Additive scalar applied after the multiply.
  */
 template <class T>
-[[gnu::always_inline]] inline void affineInPlaceAvx2(T *p, std::size_t n, T a, T b) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void affineInPlaceAvx2(T *p, std::size_t n, T a, T b) noexcept {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "affineInPlaceAvx2 requires float or double");
 #ifdef CLUSTERING_USE_AVX2
@@ -126,7 +127,7 @@ template <class T>
  * @param v Value to broadcast.
  */
 template <class T>
-[[gnu::always_inline]] inline void fillAvx2(T *out, std::size_t n, T v) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void fillAvx2(T *out, std::size_t n, T v) noexcept {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "fillAvx2 requires float or double");
 #ifdef CLUSTERING_USE_AVX2
@@ -170,7 +171,7 @@ template <class T>
  * @param out Destination buffer of length @p n.
  */
 template <class T>
-[[gnu::always_inline]] inline void scaleAvx2(const T *src, std::size_t n, T a, T *out) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void scaleAvx2(const T *src, std::size_t n, T a, T *out) noexcept {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "scaleAvx2 requires float or double");
 #ifdef CLUSTERING_USE_AVX2

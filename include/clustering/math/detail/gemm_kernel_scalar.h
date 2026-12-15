@@ -63,12 +63,12 @@ void gemmKernelMrNrScalar(const T *ap, const T *bp, T *tile, std::size_t kc, T a
   constexpr std::size_t kMr = kKernelMr<T>;
   constexpr std::size_t kNr = kKernelNr<T>;
 
-  // __restrict__ locals captured at the kernel top per the codegen-discipline convention: the
+  // __restrict locals captured at the kernel top per the codegen-discipline convention: the
   // AVX2 clones rely on the compiler proving non-aliasing across the K-loop before it can pin
   // accumulators in YMM registers.
-  const T *__restrict__ apLocal = ap;
-  const T *__restrict__ bpLocal = bp;
-  T *__restrict__ tLocal = tile;
+  const T *__restrict apLocal = ap;
+  const T *__restrict bpLocal = bp;
+  T *__restrict tLocal = tile;
   const std::size_t kcLocal = kc;
 
   std::array<std::array<T, kNr>, kMr> acc{};

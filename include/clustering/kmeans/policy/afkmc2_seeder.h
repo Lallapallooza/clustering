@@ -12,6 +12,7 @@
 #endif
 
 #include "clustering/always_assert.h"
+#include "clustering/compiler.h"
 #include "clustering/math/detail/avx2_helpers.h"
 #include "clustering/math/detail/avx2_reductions.h"
 #include "clustering/math/detail/inverse_cdf_blocks.h"
@@ -352,7 +353,7 @@ private:
   }
 
   /// O(1) draw from the alias table.
-  [[gnu::always_inline]] std::size_t sampleFromAlias(math::pcg64 &rng, std::size_t n) noexcept {
+  CLUSTERING_ALWAYS_INLINE std::size_t sampleFromAlias(math::pcg64 &rng, std::size_t n) noexcept {
     const std::uint64_t r = math::randUniformU64(rng);
     const auto i = static_cast<std::size_t>(r % static_cast<std::uint64_t>(n));
     const T u = math::randUnit<T>(rng);
@@ -410,10 +411,10 @@ private:
 
   /// Routes the batched min-distance scan to the AVX2 tile kernel for `T == float`; falls
   /// back to a per-query @ref sqDistancesAosBlock + scalar min for `T == double`.
-  [[gnu::always_inline]] void minDistBatchedFromIdx(const T *xData, std::size_t d,
-                                                    const std::size_t *yIdx, std::size_t qCount,
-                                                    const T *centroids, std::size_t cCount,
-                                                    T *out) noexcept {
+  CLUSTERING_ALWAYS_INLINE void minDistBatchedFromIdx(const T *xData, std::size_t d,
+                                                      const std::size_t *yIdx, std::size_t qCount,
+                                                      const T *centroids, std::size_t cCount,
+                                                      T *out) noexcept {
 #ifdef CLUSTERING_USE_AVX2
     if constexpr (std::is_same_v<T, float>) {
       minDistBatchedAvx2F32(xData, d, yIdx, qCount, centroids, cCount, out);

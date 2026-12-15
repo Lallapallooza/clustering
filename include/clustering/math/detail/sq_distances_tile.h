@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <limits>
 
+#include "clustering/compiler.h"
 #include "clustering/math/detail/avx2_helpers.h"
 #include "clustering/math/detail/sq_distances_block.h"
 
@@ -39,10 +40,10 @@ namespace clustering::math::detail {
  * @param d  Per-row element count.
  * @param out Length-8 output: `[d(q0,c0), d(q1,c0), d(q2,c0), d(q3,c0), d(q0,c1), ..., d(q3,c1)]`.
  */
-[[gnu::always_inline]] inline void sqDistTile4q2cAvx2F32(const float *q0, const float *q1,
-                                                         const float *q2, const float *q3,
-                                                         const float *c0, const float *c1,
-                                                         std::size_t d, float *out) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void sqDistTile4q2cAvx2F32(const float *q0, const float *q1,
+                                                           const float *q2, const float *q3,
+                                                           const float *c0, const float *c1,
+                                                           std::size_t d, float *out) noexcept {
   __m256 a00 = _mm256_setzero_ps();
   __m256 a10 = _mm256_setzero_ps();
   __m256 a20 = _mm256_setzero_ps();
@@ -141,10 +142,10 @@ namespace clustering::math::detail {
  * chain (two chains per query) that drives the per-distance critical path back below the FP
  * throughput ceiling.
  */
-[[gnu::always_inline]] inline void sqDistTile4q1cAvx2F32(const float *q0, const float *q1,
-                                                         const float *q2, const float *q3,
-                                                         const float *c0, std::size_t d,
-                                                         float *out) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void sqDistTile4q1cAvx2F32(const float *q0, const float *q1,
+                                                           const float *q2, const float *q3,
+                                                           const float *c0, std::size_t d,
+                                                           float *out) noexcept {
   __m256 ae0 = _mm256_setzero_ps();
   __m256 ae1 = _mm256_setzero_ps();
   __m256 ae2 = _mm256_setzero_ps();
@@ -254,10 +255,10 @@ namespace clustering::math::detail {
  * @param cCount   Number of centroid rows.
  * @param out      Length-@p qCount output; populated with the per-query min squared distance.
  */
-[[gnu::always_inline]] inline void minDistBatchedAvx2F32(const float *xData, std::size_t d,
-                                                         const std::size_t *queryIdx,
-                                                         std::size_t qCount, const float *centroids,
-                                                         std::size_t cCount, float *out) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void
+minDistBatchedAvx2F32(const float *xData, std::size_t d, const std::size_t *queryIdx,
+                      std::size_t qCount, const float *centroids, std::size_t cCount,
+                      float *out) noexcept {
   constexpr float kInf = std::numeric_limits<float>::infinity();
   const __m128 vInf = _mm_set1_ps(kInf);
 

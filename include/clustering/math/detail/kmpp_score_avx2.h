@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 
+#include "clustering/compiler.h"
+
 namespace clustering::math::detail {
 
 /**
@@ -40,7 +42,7 @@ namespace clustering::math::detail {
  * @param scoresOut Per-candidate score accumulator, length @c L; accumulated into.
  */
 template <std::size_t L, bool WriteOutDist = true>
-[[gnu::always_inline]] inline void
+CLUSTERING_ALWAYS_INLINE inline void
 kmppScoreSoaRowsAvx2F32(const float *xData, std::size_t n, std::size_t d, const float *candData,
                         const float *minSq, float *outDist, std::size_t outStride,
                         float *scoresOut) noexcept {

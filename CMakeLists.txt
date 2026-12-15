@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES
 )
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
-include(CheckCXXCompilerFlag)
+include(cmake/Avx2Flags.cmake)
 include(cmake/CPM.cmake)
 include(cmake/Tooling.cmake)
 include(cmake/CitorDep.cmake)
@@ -29,7 +29,6 @@ option(
     "Build API documentation (Doxygen + doxygen-awesome-css)"
     OFF
 )
-check_cxx_compiler_flag("-mavx2" CLUSTERING_COMPILER_SUPPORTS_AVX2)
 set(CLUSTERING_USE_AVX2
     ${CLUSTERING_COMPILER_SUPPORTS_AVX2}
     CACHE BOOL
@@ -74,7 +73,10 @@ if(CLUSTERING_USE_AVX2)
     if(NOT CLUSTERING_COMPILER_SUPPORTS_AVX2)
         message(FATAL_ERROR "AVX2 not supported but requested")
     endif()
-    target_compile_options(clustering_header_lib INTERFACE -mavx2 -mfma)
+    target_compile_options(
+        clustering_header_lib
+        INTERFACE ${CLUSTERING_AVX2_FLAGS}
+    )
     target_compile_definitions(
         clustering_header_lib
         INTERFACE CLUSTERING_USE_AVX2

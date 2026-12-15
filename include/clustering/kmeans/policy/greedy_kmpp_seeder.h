@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "clustering/always_assert.h"
+#include "clustering/compiler.h"
 #include "clustering/math/detail/avx2_helpers.h"
 #include "clustering/math/detail/gemm_outer.h"
 #include "clustering/math/detail/inverse_cdf_blocks.h"
@@ -94,7 +95,7 @@ using math::detail::sqEuclideanRowPtr;
  * @c L=8 case (k in [16, 31]) and to other compile-time @c B values for adjacent batches.
  */
 template <std::size_t B>
-[[gnu::always_inline]] inline void
+CLUSTERING_ALWAYS_INLINE inline void
 sqEuclideanRowToBatchAvx2Fixed(const float *x, const float *candData, std::size_t d,
                                float *out) noexcept {
   static_assert(B >= 1 && B <= 8, "B must lie in [1, 8] -- 8 ymm regs hold the batch");

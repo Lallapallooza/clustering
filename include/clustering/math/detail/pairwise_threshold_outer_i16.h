@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "clustering/always_assert.h"
+#include "clustering/compiler.h"
 #include "clustering/math/detail/pairwise_threshold_outer.h"
 #include "clustering/math/thread.h"
 #include "clustering/ndarray.h"
@@ -27,8 +28,8 @@ namespace clustering::math::detail {
 inline constexpr double kI16FilterBoundCeiling = 0.25;
 
 /// Diff-form squared distance over unaligned contiguous rows; the recheck's fast verdict.
-[[gnu::always_inline]] inline float sqDistRowsF32(const float *a, const float *b,
-                                                  std::size_t d) noexcept {
+CLUSTERING_ALWAYS_INLINE inline float sqDistRowsF32(const float *a, const float *b,
+                                                    std::size_t d) noexcept {
   __m256 acc = _mm256_setzero_ps();
   std::size_t k = 0;
   for (; k + 8 <= d; k += 8) {

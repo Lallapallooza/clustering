@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -13,25 +14,144 @@
 
 #include "clustering/ndarray.h"
 
-#ifndef __SIZEOF_INT128__
-#error "clustering::math::rng requires a compiler with __uint128_t support (GCC/Clang)."
+#if !defined(__SIZEOF_INT128__) && defined(_MSC_VER)
+#include <intrin.h>
 #endif
 
 namespace clustering::math {
 
+namespace detail {
+
+/// High 64 bits of the 128-bit product of @p a and @p b, from 64-bit arithmetic alone.
+constexpr std::uint64_t mulHigh64Portable(std::uint64_t a, std::uint64_t b) noexcept {
+  // Schoolbook multiply on 32-bit halves. The middle column carries into the high word.
+  const std::uint64_t aLo = a & 0xFFFFFFFFULL;
+  const std::uint64_t aHi = a >> 32U;
+  const std::uint64_t bLo = b & 0xFFFFFFFFULL;
+  const std::uint64_t bHi = b >> 32U;
+  const std::uint64_t lowHigh = aLo * bHi;
+  const std::uint64_t highLow = aHi * bLo;
+  const std::uint64_t carry =
+      (((aLo * bLo) >> 32U) + (lowHigh & 0xFFFFFFFFULL) + (highLow & 0xFFFFFFFFULL)) >> 32U;
+  return (aHi * bHi) + (lowHigh >> 32U) + (highLow >> 32U) + carry;
+}
+
+/// High 64 bits of the 128-bit product of @p a and @p b, by the fastest route the compiler has.
+inline std::uint64_t mulHigh64(std::uint64_t a, std::uint64_t b) noexcept {
+#if defined(__SIZEOF_INT128__)
+  return static_cast<std::uint64_t>((static_cast<__uint128_t>(a) * b) >> 64U);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+  return __umulh(a, b);
+#else
+  return mulHigh64Portable(a, b);
+#endif
+}
+
+/**
+ * @brief 128-bit unsigned integer as two 64-bit words, with the wrapping sum and product.
+ *
+ * @c pcg64 keeps its state in this type on compilers without @c __uint128_t (MSVC). Each
+ * operation gives the same bits as the native type, so a seed produces the same stream on
+ * every compiler. The tests run the generator through this type on all of them.
+ */
+struct Uint128Limbs {
+  /// Low 64 bits.
+  std::uint64_t m_lo = 0;
+  /// High 64 bits.
+  std::uint64_t m_hi = 0;
+
+  /// Sum modulo 2^128.
+  friend constexpr Uint128Limbs operator+(Uint128Limbs a, Uint128Limbs b) noexcept {
+    const std::uint64_t lo = a.m_lo + b.m_lo;
+    const std::uint64_t carry = (lo < a.m_lo) ? 1U : 0U;
+    return Uint128Limbs{lo, a.m_hi + b.m_hi + carry};
+  }
+
+  /// Product modulo 2^128: the high word takes the carry of the low product and both cross terms.
+  friend Uint128Limbs operator*(Uint128Limbs a, Uint128Limbs b) noexcept {
+    return Uint128Limbs{a.m_lo * b.m_lo,
+                        mulHigh64(a.m_lo, b.m_lo) + (a.m_lo * b.m_hi) + (a.m_hi * b.m_lo)};
+  }
+};
+
+/// High 64 bits of @p v.
+constexpr std::uint64_t high64(Uint128Limbs v) noexcept { return v.m_hi; }
+
+/// Low 64 bits of @p v.
+constexpr std::uint64_t low64(Uint128Limbs v) noexcept { return v.m_lo; }
+
+/// Builds a 128-bit value of type @p U from its high and low 64-bit halves.
+template <class U> constexpr U makeUint128(std::uint64_t hi, std::uint64_t lo) noexcept {
+  return (static_cast<U>(hi) << 64U) | lo;
+}
+
+/// Builds a two-word 128-bit value from its high and low 64-bit halves.
+template <>
+constexpr Uint128Limbs makeUint128<Uint128Limbs>(std::uint64_t hi, std::uint64_t lo) noexcept {
+  return Uint128Limbs{lo, hi};
+}
+
+#ifdef __SIZEOF_INT128__
+
+/// 128-bit integer behind @c pcg64: the compiler's own type where it has one.
+using Uint128 = __uint128_t;
+
+/// High 64 bits of @p v.
+constexpr std::uint64_t high64(__uint128_t v) noexcept {
+  return static_cast<std::uint64_t>(v >> 64U);
+}
+
+/// Low 64 bits of @p v.
+constexpr std::uint64_t low64(__uint128_t v) noexcept { return static_cast<std::uint64_t>(v); }
+
+#else
+
+/// 128-bit integer behind @c pcg64: two words where the compiler has no native type.
+using Uint128 = Uint128Limbs;
+
+#endif
+
+/// The 128-bit multiplier of pcg-cpp's @c pcg64, in integer type @p U.
+template <class U>
+inline constexpr U kPcg64Multiplier =
+    makeUint128<U>(2549297995355413924ULL, 4865540595714422341ULL);
+
+/// Seeds a PCG64 state held in integer type @p U, in pcg-cpp's order.
+template <class U>
+void pcg64Seed(U &state, U &inc, std::uint64_t seedValue, std::uint64_t stream) noexcept {
+  // (stream << 1) | 1 as a 128-bit value: the top bit of stream moves into the high word.
+  inc = makeUint128<U>(stream >> 63U, (stream << 1U) | 1U);
+  state = makeUint128<U>(0, 0);
+  state = (state * kPcg64Multiplier<U>)+inc;
+  state = state + makeUint128<U>(0, seedValue);
+  state = (state * kPcg64Multiplier<U>)+inc;
+}
+
+/// Advances a PCG64 state held in integer type @p U and returns the next 64-bit output.
+template <class U> std::uint64_t pcg64Step(U &state, const U &inc) noexcept {
+  const U old = state;
+  state = (old * kPcg64Multiplier<U>)+inc;
+  // XSL-RR: xor the two halves, then rotate right by the top six bits of the state.
+  const std::uint64_t xorshifted = high64(old) ^ low64(old);
+  return std::rotr(xorshifted, static_cast<int>(high64(old) >> 58U));
+}
+
+} // namespace detail
+
 /**
  * @brief 128-bit state for the PCG-XSL-RR 64-bit output generator (Melissa O'Neill).
  *
- * State and stream are held as @c __uint128_t. Seed with `seed(seed, stream)`; advance via
- * the free function `advanceState(rng)`. Reproducibility is load-bearing: the multiplier and
- * output function match pcg-cpp's @c pcg64 so identical seed + stream produce identical u64
- * streams across platforms that have @c __uint128_t.
+ * State and stream are held as @c detail::Uint128: @c __uint128_t on GCC and Clang, two 64-bit
+ * words on MSVC. Seed with `seed(seed, stream)`; advance via the free function
+ * `advanceState(rng)`. Reproducibility is load-bearing: the multiplier and output function
+ * match pcg-cpp's @c pcg64 so identical seed + stream produce identical u64 streams on every
+ * platform.
  */
 struct pcg64 {
   /// 128-bit generator state; advanced by every @c advanceState call.
-  __uint128_t m_state = 0;
+  detail::Uint128 m_state{};
   /// Stream-encoded odd increment mixed into the LCG step.
-  __uint128_t m_inc = 0;
+  detail::Uint128 m_inc{};
 
   /**
    * @brief Initialize the generator per PCG's canonical seeding procedure.
@@ -44,13 +164,7 @@ struct pcg64 {
    *        produce uncorrelated output sequences.
    */
   void seed(std::uint64_t seedValue, std::uint64_t stream = 0) noexcept {
-    static constexpr __uint128_t kMultHi =
-        (static_cast<__uint128_t>(2549297995355413924ULL) << 64) | 4865540595714422341ULL;
-    m_state = 0;
-    m_inc = (static_cast<__uint128_t>(stream) << 1U) | 1U;
-    m_state = (m_state * kMultHi) + m_inc;
-    m_state += seedValue;
-    m_state = (m_state * kMultHi) + m_inc;
+    detail::pcg64Seed(m_state, m_inc, seedValue, stream);
   }
 };
 
@@ -61,13 +175,7 @@ struct pcg64 {
  * @return Next 64-bit output word.
  */
 inline std::uint64_t advanceState(pcg64 &rng) noexcept {
-  static constexpr __uint128_t kMult =
-      (static_cast<__uint128_t>(2549297995355413924ULL) << 64) | 4865540595714422341ULL;
-  const __uint128_t old = rng.m_state;
-  rng.m_state = (old * kMult) + rng.m_inc;
-  const auto rot = static_cast<std::uint64_t>(old >> 122);
-  const auto xorshifted = static_cast<std::uint64_t>(old ^ (old >> 64));
-  return (xorshifted >> rot) | (xorshifted << ((-rot) & 63U));
+  return detail::pcg64Step(rng.m_state, rng.m_inc);
 }
 
 /**

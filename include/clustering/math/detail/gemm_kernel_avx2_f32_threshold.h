@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -8,6 +9,7 @@
 #include <immintrin.h>
 #endif
 
+#include "clustering/compiler.h"
 #include "clustering/math/detail/gemm_kernel_scalar.h"
 
 namespace clustering::math::detail {
@@ -55,7 +57,7 @@ namespace clustering::math::detail {
  *                   cell in row-major order.
  */
 template <class Emit>
-[[gnu::always_inline]] inline void
+CLUSTERING_ALWAYS_INLINE inline void
 gemmKernel8x6Avx2F32Threshold(const float *apPanel, const float *bpPanel, std::size_t kc,
                               const float *aRowNormsSq, const float *bColNormsSq,
                               std::size_t rowBase, std::size_t colBase, std::size_t validRows,
@@ -63,11 +65,11 @@ gemmKernel8x6Avx2F32Threshold(const float *apPanel, const float *bpPanel, std::s
   constexpr std::size_t kMr = kKernelMr<float>;
   constexpr std::size_t kNr = kKernelNr<float>;
 
-  // __restrict__ locals captured at the kernel top per the codegen-discipline convention: the
+  // __restrict locals captured at the kernel top per the codegen-discipline convention: the
   // compiler must prove non-aliasing across the K-loop before it can pin the six accumulators
   // in YMM registers and fully unroll the inner body.
-  const float *__restrict__ apLocal = apPanel;
-  const float *__restrict__ bpLocal = bpPanel;
+  const float *__restrict apLocal = apPanel;
+  const float *__restrict bpLocal = bpPanel;
   const std::size_t kcLocal = kc;
 
   // Split each output column into two accumulators so even / odd K iterations walk disjoint
@@ -171,7 +173,7 @@ gemmKernel8x6Avx2F32Threshold(const float *apPanel, const float *bpPanel, std::s
   for (std::size_t c = 0; c < validCols; ++c) {
     auto m = static_cast<std::uint8_t>(masks[c] & rowMask);
     while (m != 0) {
-      const int bit = __builtin_ctz(static_cast<unsigned>(m));
+      const int bit = std::countr_zero(static_cast<unsigned>(m));
       sink(rowBase + static_cast<std::size_t>(bit), colBase + c);
       m = static_cast<std::uint8_t>(m & (m - 1));
     }
@@ -193,7 +195,7 @@ gemmKernel8x6Avx2F32Threshold(const float *apPanel, const float *bpPanel, std::s
  * @param aRowNormsSq Per-row squared norms for the 16 rows of this tile, 32-byte aligned.
  */
 template <class Emit>
-[[gnu::always_inline]] inline void
+CLUSTERING_ALWAYS_INLINE inline void
 gemmKernel16x6Avx2F32Threshold(const float *apPanelLo, const float *apPanelHi, const float *bpPanel,
                                std::size_t kc, const float *aRowNormsSq, const float *bColNormsSq,
                                std::size_t rowBase, std::size_t colBase, std::size_t validRows,
@@ -202,9 +204,9 @@ gemmKernel16x6Avx2F32Threshold(const float *apPanelLo, const float *apPanelHi, c
   constexpr std::size_t kNr = kKernelNr<float>;
   constexpr std::size_t kRows16 = 16;
 
-  const float *__restrict__ apLo = apPanelLo;
-  const float *__restrict__ apHi = apPanelHi;
-  const float *__restrict__ bpLocal = bpPanel;
+  const float *__restrict apLo = apPanelLo;
+  const float *__restrict apHi = apPanelHi;
+  const float *__restrict bpLocal = bpPanel;
   const std::size_t kcLocal = kc;
 
   __m256 c0lo = _mm256_setzero_ps();
@@ -293,7 +295,7 @@ gemmKernel16x6Avx2F32Threshold(const float *apPanelLo, const float *apPanelHi, c
   for (std::size_t c = 0; c < validCols; ++c) {
     auto m = static_cast<std::uint16_t>(masks[c] & rowMask);
     while (m != 0) {
-      const int bit = __builtin_ctz(static_cast<unsigned>(m));
+      const int bit = std::countr_zero(static_cast<unsigned>(m));
       sink(rowBase + static_cast<std::size_t>(bit), colBase + c);
       m = static_cast<std::uint16_t>(m & (m - 1));
     }

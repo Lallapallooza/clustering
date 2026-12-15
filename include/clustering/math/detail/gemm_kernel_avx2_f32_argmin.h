@@ -50,12 +50,12 @@ inline void gemmKernel8x6Avx2F32FusedArgmin(const float *apPanel, const float *b
   constexpr std::size_t kMr = kKernelMr<float>;
   constexpr std::size_t kNr = kKernelNr<float>;
 
-  // __restrict__ locals captured at the kernel top per the codegen-discipline convention. The
+  // __restrict locals captured at the kernel top per the codegen-discipline convention. The
   // compiler must prove non-aliasing across the K-loop before it can pin the six accumulators
   // in YMM registers and fully unroll the inner body.
-  const float *__restrict__ apLocal = apPanel;
-  const float *__restrict__ bpLocal = bpPanel;
-  const float *__restrict__ npLocal = cSqNormsPanel;
+  const float *__restrict apLocal = apPanel;
+  const float *__restrict bpLocal = bpPanel;
+  const float *__restrict npLocal = cSqNormsPanel;
   const std::size_t kcLocal = kc;
 
   __m256 c0 = _mm256_setzero_ps();
