@@ -1,23 +1,39 @@
 [build-system]
-requires = ["scikit-build-core>=0.9", "nanobind>=2.0"]
+requires = ["scikit-build-core>=0.11", "nanobind>=2.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "clustering"
 version = "0.12.0"
+description = "Fast DBSCAN, HDBSCAN and k-means for NumPy arrays, backed by a header-only C++20 library"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Lallapallooza" }]
 requires-python = ">=3.10"
-dependencies = [
-    "numpy",
-    "scipy>=1.12",
-    "scikit-learn",
-    "matplotlib",
-    "memray>=1.14",
-    "threadpoolctl>=3.0",
-    "kneed>=0.8",
+keywords = ["clustering", "dbscan", "hdbscan", "kmeans", "kd-tree"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Scientific/Engineering",
 ]
+dependencies = ["numpy"]
 
-[project.scripts]
-benchmark = "pybench.cli:main"
+[project.urls]
+Homepage = "https://github.com/Lallapallooza/clustering"
+Documentation = "https://lallapallooza.github.io/clustering/"
+Issues = "https://github.com/Lallapallooza/clustering/issues"
 
 [dependency-groups]
 dev = [
@@ -25,6 +41,17 @@ dev = [
     "ruff>=0.15",
     "commitizen>=4.0",
     "pytest>=8",
+    { include-group = "bench" },
+]
+# What the pybench harness needs on top of the library. It is not a dependency
+# of the published package: the wheel ships only the `clustering` package.
+bench = [
+    "scipy>=1.12",
+    "scikit-learn",
+    "matplotlib",
+    "memray>=1.14",
+    "threadpoolctl>=3.0",
+    "kneed>=0.8",
 ]
 # Optional `--baseline intelex` dependency. Not in `dev` because oneDAL has a
 # heavy install footprint and a narrower platform matrix (linux/x86_64 only,
@@ -35,6 +62,8 @@ intelex = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
+# pybench is not installed with the package, so import it from the repo root.
+pythonpath = ["."]
 # importlib avoids a package-name collision between the source `pybench`
 # package and the `tests/python/pybench/` test subpackage.
 addopts = "--import-mode=importlib"
@@ -65,7 +94,41 @@ version_files = [
 [tool.scikit-build]
 cmake.source-dir = "python"
 cmake.build-type = "Release"
-wheel.packages = ["pybench"]
+wheel.packages = ["python/clustering"]
+# The sdist carries only what the extension build reads.
+sdist.exclude = [
+    "/.github",
+    "/.clang-format",
+    "/.clang-tidy",
+    "/.clangd",
+    "/.gitlint",
+    "/.pre-commit-config.yaml",
+    "/CMakeLists.txt",
+    "/app",
+    "/benchmark",
+    "/cpm-package-lock.cmake",
+    "/docs",
+    "/packaging",
+    "/pybench",
+    "/resources",
+    "/scripts",
+    "/tests",
+    "/tools",
+    "/uv.lock",
+]
 
 [tool.scikit-build.cmake.define]
 CMAKE_CXX_STANDARD = "20"
+
+# Wheels: CPython on x86-64 Linux. The library has no build for other
+# platforms yet. Free-threaded interpreters are left out until the extension
+# declares that it runs without the GIL.
+[tool.cibuildwheel]
+build = "cp3*-manylinux_x86_64"
+skip = "cp3??t-*"
+test-requires = ["scikit-learn"]
+test-command = [
+    "python {project}/tests/python/test_ndarray_adapter.py",
+    "python {project}/tests/python/test_kmeans_binding.py",
+    "python {project}/tests/python/test_hdbscan.py",
+]

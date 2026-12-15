@@ -21,7 +21,7 @@ from sklearn.cluster import HDBSCAN as SkHDBSCAN
 from sklearn.datasets import make_moons
 from sklearn.metrics import adjusted_rand_score
 
-import _clustering as m
+from clustering import _clustering as m
 
 
 def _assert(condition: bool, msg: str) -> None:

@@ -209,7 +209,7 @@ def _add_vis_args(parser: argparse.ArgumentParser) -> None:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="benchmark",
+        prog="python -m pybench",
         description="Benchmark C++ clustering against sklearn.",
     )
     subparsers = parser.add_subparsers(dest="subcommand", required=True)

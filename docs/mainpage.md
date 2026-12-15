@@ -86,6 +86,14 @@ find_package(clustering 0.12.0 REQUIRED)
 target_link_libraries(MyTarget PRIVATE clustering::clustering)
 ```
 
+## Install (Python, from PyPI)
+
+```bash
+pip install clustering
+```
+
+Wheels are published for CPython 3.10 and later on x86-64 Linux. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
+
 ## Install (Python, via uv from GitHub)
 
 The Python binding is built through scikit-build-core + nanobind. Install straight from a release tag with `uv`:
@@ -111,7 +119,7 @@ uv sync --group dev
 uv pip install -e .
 ```
 
-`uv pip install -e .` triggers the scikit-build-core build; subsequent `uv run` invocations reuse the compiled `_clustering` extension.
+`uv pip install -e .` triggers the scikit-build-core build; subsequent `uv run` invocations reuse the compiled extension, which is importable as `clustering`.
 
 ## C++ usage
 
@@ -180,7 +188,7 @@ std::cout << "inertia: " << km.inertia() << '\n';
 
 ```python
 import numpy as np
-from _clustering import dbscan, kmeans, hdbscan
+from clustering import dbscan, kmeans, hdbscan
 
 X = np.random.rand(10_000, 4).astype(np.float32)
 
@@ -220,10 +228,12 @@ uv run pytest                  # exercises pybench internals + binding smoke tes
 ### Benchmarks (head-to-head vs scikit-learn)
 
 ```bash
-uv run benchmark --list                             # list recipes
-uv run benchmark --algo kmeans --sizes 5000 50000   # narrow run
-uv run benchmark                                    # full matrix
+uv run python -m pybench --list                             # list recipes
+uv run python -m pybench --algo kmeans --sizes 5000 50000   # narrow run
+uv run python -m pybench                                    # full matrix
 ```
+
+The benchmark harness is not part of the published package. Run it from a clone, after `uv sync`.
 
 Start narrow (`--algo`, `--sizes`) when iterating; the full matrix takes minutes to tens of minutes. `--ours-only` skips the sklearn baseline for tight CPU-perf loops.
 

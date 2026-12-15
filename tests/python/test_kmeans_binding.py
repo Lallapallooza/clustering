@@ -14,7 +14,7 @@ import sys
 
 import numpy as np
 
-import _clustering as m
+from clustering import _clustering as m
 
 
 def _assert(condition: bool, msg: str) -> None:

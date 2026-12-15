@@ -131,49 +131,65 @@ wheels = [
 
 [[package]]
 name = "clustering"
-version = "0.9.0"
+version = "0.12.0"
 source = { editable = "." }
 dependencies = [
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+
+[package.dev-dependencies]
+bench = [
     { name = "kneed" },
     { name = "matplotlib" },
     { name = "memray" },
-    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "numpy", version = "2.4.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scikit-learn", version = "1.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "threadpoolctl" },
 ]
-
-[package.dev-dependencies]
 dev = [
     { name = "commitizen" },
+    { name = "kneed" },
+    { name = "matplotlib" },
+    { name = "memray" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "scikit-learn", version = "1.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "threadpoolctl" },
 ]
 intelex = [
     { name = "scikit-learn-intelex" },
 ]
 
 [package.metadata]
-requires-dist = [
+requires-dist = [{ name = "numpy" }]
+
+[package.metadata.requires-dev]
+bench = [
     { name = "kneed", specifier = ">=0.8" },
     { name = "matplotlib" },
     { name = "memray", specifier = ">=1.14" },
-    { name = "numpy" },
     { name = "scikit-learn" },
     { name = "scipy", specifier = ">=1.12" },
     { name = "threadpoolctl", specifier = ">=3.0" },
 ]
-
-[package.metadata.requires-dev]
 dev = [
     { name = "commitizen", specifier = ">=4.0" },
+    { name = "kneed", specifier = ">=0.8" },
+    { name = "matplotlib" },
+    { name = "memray", specifier = ">=1.14" },
     { name = "pre-commit", specifier = ">=4.0" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.15" },
+    { name = "scikit-learn" },
+    { name = "scipy", specifier = ">=1.12" },
+    { name = "threadpoolctl", specifier = ">=3.0" },
 ]
 intelex = [{ name = "scikit-learn-intelex", specifier = ">=2024.0" }]
 

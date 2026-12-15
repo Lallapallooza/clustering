@@ -86,6 +86,14 @@ find_package(clustering 0.12.0 REQUIRED)
 target_link_libraries(MyTargetName PRIVATE clustering::clustering)
 ```
 
+### Python from PyPI
+
+```bash
+pip install clustering
+```
+
+Wheels are published for CPython 3.10 and later on x86-64 Linux. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
+
 ### Python via `uv` from GitHub
 
 Install a specific tag:
@@ -144,7 +152,7 @@ int main() {
 
 ```python
 import numpy as np
-from _clustering import dbscan, kmeans
+from clustering import dbscan, kmeans
 
 X = np.random.rand(10000, 4).astype(np.float32)
 
@@ -160,19 +168,21 @@ labels, centroids, inertia, n_iter, converged = kmeans(X, k=16, n_jobs=4)
 Benchmark against scikit-learn:
 
 ```bash
-uv venv && uv pip install -e .
-uv run benchmark                                    # full suite
-uv run benchmark --algo dbscan --sizes 1000 10000   # quick run
-uv run benchmark --algo kmeans --sizes 5000 50000   # quick run
-uv run benchmark --list                             # show available recipes
-uv run benchmark vis --results benchmark_results/results.json \
-    --out benchmark_results/                        # cluster panels per dim
+uv sync                                                      # builds the extension, installs the benchmark dependencies
+uv run python -m pybench                                     # full suite
+uv run python -m pybench --algo dbscan --sizes 1000 10000    # quick run
+uv run python -m pybench --algo kmeans --sizes 5000 50000    # quick run
+uv run python -m pybench --list                              # show available recipes
+uv run python -m pybench vis --results benchmark_results/results.json \
+    --out benchmark_results/                                 # cluster panels per dim
 ```
+
+The benchmark harness is not part of the published package. Run it from a clone of this repository.
 
 `bench` writes a `.labels.npz` sidecar next to each PNG; `vis` reads it and renders ground-truth / ours / theirs / disagreement panels for the low / mid / high dims of the partition (or `--all-dims`). Pass `--no-labels` to skip.
 
 k-means vs scikit-learn (n_clusters=16, varying n and n_jobs)
-![kmeans](resources/kmeans_benchmark.png)
+![kmeans](https://raw.githubusercontent.com/Lallapallooza/clustering/main/resources/kmeans_benchmark.png)
 
 ## Development
 

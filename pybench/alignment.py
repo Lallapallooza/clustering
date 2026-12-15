@@ -1,6 +1,6 @@
 """AVX2-friendly alignment helpers for clustering inputs.
 
-The @c _clustering binding's zero-copy borrow path is gated on 32-byte alignment so the AVX2
+The @c clustering binding's zero-copy borrow path is gated on 32-byte alignment so the AVX2
 tiers that assume aligned loads on @c X fire without a defensive memcpy per call. NumPy's
 default contiguous allocator on glibc x86_64 typically lands on 16-byte boundaries, so
 passing a raw @c np.ndarray forces the binding down its aligned fallback copy. The helpers
@@ -11,7 +11,7 @@ Typical usage::
     from pybench.alignment import as_aligned
 
     X = as_aligned(my_array)
-    labels, centroids, inertia, n_iter, converged = _clustering.kmeans(X, k=16, ...)
+    labels, centroids, inertia, n_iter, converged = clustering.kmeans(X, k=16, ...)
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from __future__ import annotations
 import numpy as np
 
 AVX2_ALIGN: int = 32
-"""Byte alignment expected by the @c _clustering binding's zero-copy borrow path."""
+"""Byte alignment expected by the @c clustering binding's zero-copy borrow path."""
 
 
 def _is_aligned(arr: np.ndarray, alignment: int) -> bool:
