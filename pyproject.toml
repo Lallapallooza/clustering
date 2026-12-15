@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "clustering-cpp"
-version = "0.12.0"
+version = "0.13.0"
 description = "Fast DBSCAN, HDBSCAN and k-means for NumPy arrays, backed by a header-only C++20 library"
 readme = "README.md"
 license = "MIT"
@@ -70,7 +70,7 @@ addopts = "--import-mode=importlib"
 
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "0.12.0"
+version = "0.13.0"
 tag_format = "v$version"
 version_scheme = "semver"
 update_changelog_on_bump = false

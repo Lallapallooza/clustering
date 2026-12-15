@@ -16,7 +16,7 @@ from conan.tools.layout import basic_layout
 
 class ClusteringConan(ConanFile):
     name = "clustering"
-    version = "0.12.0"
+    version = "0.13.0"
     license = "MIT"
     homepage = "https://github.com/Lallapallooza/clustering"
     url = "https://github.com/Lallapallooza/clustering"
