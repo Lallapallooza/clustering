@@ -37,7 +37,7 @@ namespace clustering {
  *                    sweep at or above it.
  */
 template <class T, class QueryModel = index::AutoRangeIndex<T>>
-requires index::RangeIndex<QueryModel, T>
+  requires index::RangeIndex<QueryModel, T>
 class DBSCAN {
 public:
   static constexpr std::int32_t UNCLASSIFIED = -2; ///< Sentinel for a component without a
@@ -75,14 +75,18 @@ public:
    * cores carry their component id, border points take the lowest cluster id among their adjacent
    * cores, and the rest are @ref NOISY.
    *
+   * This overload exists only when @c QueryModel is constructible from @p X, or from @p X and a
+   * @ref math::Pool. A model that needs anything else goes through the factory overload.
+   *
    * @param X Contiguous n x d dataset. The caller retains ownership; @p X must outlive this
    *          @c run call.
    *
    * @warning @p X must remain alive and unchanged for the full duration of this call.
    */
-  void run(const NDArray<T, 2> &X) requires std::constructible_from < QueryModel, const
-      NDArray<T, 2>
-  & > || std::constructible_from<QueryModel, const NDArray<T, 2> &, math::Pool> {
+  void run(const NDArray<T, 2> &X)
+    requires std::constructible_from<QueryModel, const NDArray<T, 2> &> ||
+             std::constructible_from<QueryModel, const NDArray<T, 2> &, math::Pool>
+  {
     run(X, [](const NDArray<T, 2> &points, math::Pool pool) {
       if constexpr (std::is_constructible_v<QueryModel, const NDArray<T, 2> &, math::Pool>) {
         return QueryModel(points, pool);
@@ -97,9 +101,11 @@ public:
    *
    * This overload supplies runtime configuration to query models whose constructor needs more
    * than the point cloud and worker pool. For a non-empty fit, the factory is invoked once after
-   * the worker pool has been selected and must return a @c QueryModel that borrows @p X.
+   * the worker pool has been selected. An empty @p X returns before the factory runs. The model
+   * that the factory returns may borrow @p X.
    *
-   * @tparam QueryModelFactory Callable returning @c QueryModel.
+   * @tparam QueryModelFactory Callable that takes @p X and a @ref math::Pool. Its result type
+   *                           must be exactly @c QueryModel.
    * @param X Contiguous n x d dataset. The caller retains ownership; @p X must outlive the
    *           factory result and this call.
    * @param queryModelFactory Callable receiving @p X and the DBSCAN worker pool, then returning
@@ -108,9 +114,9 @@ public:
    * @warning @p X must remain alive and unchanged for the full duration of this call.
    */
   template <class QueryModelFactory>
-  requires std::same_as < std::invoke_result_t < QueryModelFactory &, const NDArray<T, 2>
-  &, math::Pool >,
-      QueryModel > void run(const NDArray<T, 2> &X, QueryModelFactory &&queryModelFactory) {
+    requires std::same_as<
+        std::invoke_result_t<QueryModelFactory, const NDArray<T, 2> &, math::Pool>, QueryModel>
+  void run(const NDArray<T, 2> &X, QueryModelFactory &&queryModelFactory) {
     const std::size_t n = X.dim(0);
     ensureLabelsShape(n);
     m_clusterId = 0;
