@@ -1,5 +1,5 @@
 [requires]
-clustering/0.13.0
+clustering/0.14.0
 
 [generators]
 CMakeDeps
