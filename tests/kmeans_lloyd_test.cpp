@@ -188,6 +188,88 @@ void expectLabelsAndInertiaMatchBruteForce(const NDArray<T, 2> &X, const NDArray
   EXPECT_NEAR(inertia, refInertia, std::max(1.0, refInertia) * 1e-5);
 }
 
+// Checks a fit against a brute-force pass over its own centroids. Distances are compared with a
+// relative tolerance because exact labels can differ on near ties. Points that fail are counted,
+// so a broken fit reports one failure and not one per point.
+void expectAssignedDistancesNearBest(const NDArray<float, 2> &X, const KMeans<float> &km,
+                                     std::size_t k) {
+  const std::size_t n = X.dim(0);
+  const std::size_t d = X.dim(1);
+  const auto &centroids = km.centroids();
+  const auto &labels = km.labels();
+  ASSERT_EQ(centroids.dim(0), k);
+  ASSERT_EQ(centroids.dim(1), d);
+  ASSERT_EQ(labels.dim(0), n);
+
+  double refInertia = 0.0;
+  std::size_t tooFar = 0;
+  std::size_t firstTooFar = n;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::int32_t lbl = labels(i);
+    ASSERT_GE(lbl, 0) << "i=" << i;
+    ASSERT_LT(static_cast<std::size_t>(lbl), k) << "i=" << i;
+
+    double bestDistSq = std::numeric_limits<double>::infinity();
+    double assignedDistSq = 0.0;
+    for (std::size_t j = 0; j < k; ++j) {
+      double s = 0.0;
+      for (std::size_t t = 0; t < d; ++t) {
+        const double diff = static_cast<double>(X(i, t)) - static_cast<double>(centroids(j, t));
+        s += diff * diff;
+      }
+      if (s < bestDistSq) {
+        bestDistSq = s;
+      }
+      if (static_cast<std::size_t>(lbl) == j) {
+        assignedDistSq = s;
+      }
+    }
+    if (assignedDistSq > (bestDistSq * (1.0 + 1e-4)) + 1e-5) {
+      ++tooFar;
+      firstTooFar = std::min(firstTooFar, i);
+    }
+    refInertia += bestDistSq;
+  }
+  EXPECT_EQ(tooFar, 0U) << "first at i=" << firstTooFar;
+  EXPECT_TRUE(std::isfinite(km.inertia()));
+  EXPECT_GE(km.inertia(), 0.0);
+  EXPECT_NEAR(km.inertia(), refInertia, std::max(1.0, refInertia) * 1e-4);
+}
+
+// At an exact fixed point every centroid is the mean of the points that carry its label. A
+// scatter pass that skips or repeats a row breaks this, and the nearest-centroid check does not
+// see it, because the labels still agree with the centroids.
+void expectCentroidsAreClusterMeans(const NDArray<float, 2> &X, const KMeans<float> &km,
+                                    std::size_t k) {
+  const std::size_t n = X.dim(0);
+  const std::size_t d = X.dim(1);
+  const auto &centroids = km.centroids();
+  const auto &labels = km.labels();
+  ASSERT_EQ(centroids.dim(0), k);
+  ASSERT_EQ(centroids.dim(1), d);
+  ASSERT_EQ(labels.dim(0), n);
+
+  std::vector<double> sums(k * d, 0.0);
+  std::vector<std::size_t> counts(k, 0);
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::int32_t lbl = labels(i);
+    ASSERT_GE(lbl, 0) << "i=" << i;
+    const auto c = static_cast<std::size_t>(lbl);
+    ASSERT_LT(c, k) << "i=" << i;
+    ++counts[c];
+    for (std::size_t t = 0; t < d; ++t) {
+      sums[(c * d) + t] += static_cast<double>(X(i, t));
+    }
+  }
+  for (std::size_t c = 0; c < k; ++c) {
+    ASSERT_GT(counts[c], 0U) << "c=" << c;
+    for (std::size_t t = 0; t < d; ++t) {
+      const double mean = sums[(c * d) + t] / static_cast<double>(counts[c]);
+      EXPECT_NEAR(static_cast<double>(centroids(c, t)), mean, 1e-4) << "c=" << c << " t=" << t;
+    }
+  }
+}
+
 } // namespace
 
 // Exercises the Elkan prune path (d > pairwiseArgminMaxD and k > kHamerlyMaxK). At this shape
@@ -535,51 +617,74 @@ TEST(KMeansEndToEnd, UnalignedUniformSmallDimChunkedThenHamerly) {
   const auto unalignedX = NDArray<float, 2>::borrow(unalignedPtr, {n, d});
   ASSERT_FALSE(unalignedX.isAligned<32>());
 
-  const auto checkDistancesRelative = [&](const KMeans<float> &km) {
-    const auto &centroids = km.centroids();
-    const auto &labels = km.labels();
-    ASSERT_EQ(centroids.dim(0), k);
-    ASSERT_EQ(centroids.dim(1), d);
-    ASSERT_EQ(labels.dim(0), n);
-    EXPECT_GT(km.nIter(), 1U);
-
-    double refInertia = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-      const std::int32_t lbl = labels(i);
-      ASSERT_GE(lbl, 0) << "i=" << i;
-      ASSERT_LT(static_cast<std::size_t>(lbl), k) << "i=" << i;
-
-      double bestDistSq = std::numeric_limits<double>::infinity();
-      double assignedDistSq = 0.0;
-      for (std::size_t j = 0; j < k; ++j) {
-        double s = 0.0;
-        for (std::size_t t = 0; t < d; ++t) {
-          const double diff =
-              static_cast<double>(unalignedX(i, t)) - static_cast<double>(centroids(j, t));
-          s += diff * diff;
-        }
-        if (s < bestDistSq) {
-          bestDistSq = s;
-        }
-        if (static_cast<std::size_t>(lbl) == j) {
-          assignedDistSq = s;
-        }
-      }
-      EXPECT_LE(assignedDistSq, (bestDistSq * (1.0 + 1e-4)) + 1e-5) << "i=" << i;
-      refInertia += bestDistSq;
-    }
-    EXPECT_TRUE(std::isfinite(km.inertia()));
-    EXPECT_GE(km.inertia(), 0.0);
-    EXPECT_NEAR(km.inertia(), refInertia, std::max(1.0, refInertia) * 1e-4);
-  };
-
   KMeans<float> kmSerial(k, 1);
   kmSerial.run(unalignedX, 50, 1e-4F, 42U);
-  checkDistancesRelative(kmSerial);
+  EXPECT_GT(kmSerial.nIter(), 1U);
+  expectAssignedDistancesNearBest(unalignedX, kmSerial, k);
 
   KMeans<float> kmThreaded(k, 4, pool);
   kmThreaded.run(unalignedX, 50, 1e-4F, 42U);
-  checkDistancesRelative(kmThreaded);
+  EXPECT_GT(kmThreaded.nIter(), 1U);
+  expectAssignedDistancesNearBest(unalignedX, kmThreaded, k);
+}
+
+// Exercises the threaded Lloyd loop on the chunked tier at a small d. On AVX2 targets an unaligned
+// X drops out of the direct and fused kernels. With more than one worker and n * d at or above
+// the plex threshold (kMinPlexElems, 2^16 elements), the whole fit then runs inside the plex
+// loop: one chunked GEMM pass, then Hamerly passes.
+TEST(KMeansEndToEnd, UnalignedSmallDimThreadedAtPlexSize) {
+  constexpr std::size_t k = 32;
+  constexpr std::size_t plexMinElems = std::size_t{1} << 16;
+  clustering::math::OwnedPool pool(4);
+
+  // d = 4 belongs to the direct tier and needs d * k >= 128 for Hamerly; d = 16 belongs to the
+  // fused tier. n is not a multiple of the 256-row chunk, so the last chunk is a partial one.
+  for (const std::size_t d : {std::size_t{4}, std::size_t{16}}) {
+    const std::size_t n = (plexMinElems / d) + 100;
+
+    NDArray<float, 2> alignedX({n, d});
+    NDArray<float, 1> storage({(n * d) + 1});
+    std::mt19937 gen(static_cast<std::uint32_t>(2030U + d));
+    std::uniform_real_distribution<float> dist(-1.0F, 1.0F);
+    for (std::size_t i = 0; i < n * d; ++i) {
+      const float v = dist(gen);
+      alignedX.data()[i] = v;
+      storage(i + 1) = v;
+    }
+    const float *unalignedPtr = storage.data() + 1;
+    const auto unalignedX = NDArray<float, 2>::borrow(unalignedPtr, {n, d});
+    ASSERT_TRUE(alignedX.isAligned<32>());
+    ASSERT_FALSE(unalignedX.isAligned<32>());
+
+    // One Lloyd pass from the same seed. The chunked GEMM pass must put the centroids where the
+    // direct or fused kernel puts them for the aligned copy. Later passes repair a wrong first
+    // assignment, so the fixed-point checks below cannot see one. The tolerance leaves room for
+    // a near tie that the two kernels resolve differently.
+    KMeans<float> onePassAligned(k, 4, pool);
+    onePassAligned.run(alignedX, 1, 0.0F, 42U);
+    KMeans<float> onePassUnaligned(k, 4, pool);
+    onePassUnaligned.run(unalignedX, 1, 0.0F, 42U);
+    expectAssignedDistancesNearBest(unalignedX, onePassUnaligned, k);
+    for (std::size_t c = 0; c < k; ++c) {
+      for (std::size_t t = 0; t < d; ++t) {
+        EXPECT_NEAR(onePassUnaligned.centroids()(c, t), onePassAligned.centroids()(c, t), 0.05F)
+            << "d=" << d << " c=" << c << " t=" << t;
+      }
+    }
+
+    // tol = 0 runs every fit to an exact fixed point, so the centroids can be checked against
+    // the cluster means. One fitter takes unaligned, aligned and unaligned input in turn, so the
+    // chunk scratch is sized cold, dropped and sized again.
+    KMeans<float> km(k, 4, pool);
+    const std::array<const NDArray<float, 2> *, 3> inputs{&unalignedX, &alignedX, &unalignedX};
+    for (const NDArray<float, 2> *X : inputs) {
+      km.run(*X, 1000, 0.0F, 42U);
+      ASSERT_TRUE(km.converged()) << "d=" << d;
+      EXPECT_GT(km.nIter(), 1U) << "d=" << d;
+      expectAssignedDistancesNearBest(*X, km, k);
+      expectCentroidsAreClusterMeans(*X, km, k);
+    }
+  }
 }
 
 // Exercises LloydFusedGemm<float> with 32-byte-aligned X and a borrowed, unaligned centroid buffer
