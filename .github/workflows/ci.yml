@@ -82,6 +82,52 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -j
 
+  no-avx2:
+    name: no-avx2 (clang-18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: clang-18
+      CXX: clang++-18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 ninja-build
+
+      - name: CPM source cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('cmake/CPM.cmake', 'cmake/GTestDep.cmake', 'cmake/CitorDep.cmake') }}
+          restore-keys: |
+            cpm-${{ runner.os }}-
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: no-avx2-ci
+          max-size: 500M
+
+      - name: Configure
+        env:
+          CPM_SOURCE_CACHE: ${{ github.workspace }}/.cache/CPM
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCLUSTERING_USE_AVX2=OFF \
+            -DCLUSTERING_BUILD_BENCHMARK=OFF \
+            -DCLUSTERING_ENABLE_CLANG_TIDY=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j
+
   asan-ubsan:
     name: asan+ubsan
     runs-on: ubuntu-24.04

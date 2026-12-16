@@ -180,12 +180,11 @@ kmeans_binding(nb::ndarray<float, nb::ndim<2>, nb::c_contig, nb::device::cpu> da
   }
 
   // Borrow the numpy buffer directly when it is 32-byte aligned: @c KMeans treats @p X as
-  // read-only and several AVX2 tiers assume 32-byte aligned loads on @p X through the
-  // @c NDArray::isAligned<32>() gate. Borrowing a loosely-aligned numpy array would force the
-  // dispatcher down fallback paths whose interactions are less thoroughly exercised, and in
-  // practice we hit a heap-corruption tail on that path. Align-gated borrow captures the common
-  // case (numpy contiguous arrays from @c make_blobs, @c astype, etc. on x86_64 glibc land on
-  // 32-byte boundaries here) without exposing the unaligned fallback.
+  // read-only and the AVX2 tiers require 32-byte-aligned loads on @p X through the
+  // `NDArray::isAligned<32>()` gate. Unaligned numpy arrays still run correctly via the chunked
+  // fallback, so copying them into an owned 32-byte-aligned @c NDArray keeps them on the fast
+  // AVX2 path while zero-copy borrowing captures the common aligned case (numpy contiguous arrays
+  // from @c make_blobs, @c astype, etc. on x86_64 glibc land on 32-byte boundaries here).
   constexpr std::size_t kAvx2Align = 32;
   const bool dataAligned = (reinterpret_cast<std::uintptr_t>(data.data()) % kAvx2Align) == 0;
   NDArray<float, 2> xOwned({0, 0});
