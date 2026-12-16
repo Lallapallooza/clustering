@@ -127,10 +127,7 @@ void BM_OpenBLAS_TallSkinny(benchmark::State &state) { runOpenBlas(state, 10000,
 void BM_OpenBLAS_Small(benchmark::State &state) { runOpenBlas(state, 64, 64, 64); }
 #else
 void reportOpenblasAbsent(benchmark::State &state) {
-  for (auto _ : state) {
-    // One-shot: Google Benchmark still needs to enter the state loop to produce a row.
-    break;
-  }
+  // Google Benchmark reports the row as skipped; the state loop does not have to run for that.
   state.SkipWithMessage("OpenBLAS not linked -- gate skipped");
 }
 void BM_OpenBLAS_Canonical(benchmark::State &state) { reportOpenblasAbsent(state); }

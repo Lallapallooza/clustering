@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <type_traits>
 
@@ -65,7 +66,7 @@ inline void radiusScan(const T *qp, const T *pts_aos, std::size_t count, std::si
         // each mispredict on a cluster edge.
         auto m = static_cast<unsigned>(_mm_movemask_ps(cmp));
         while (m != 0) {
-          sink(i + static_cast<std::size_t>(__builtin_ctz(m)));
+          sink(i + static_cast<std::size_t>(std::countr_zero(m)));
           m &= m - 1;
         }
       }
@@ -142,7 +143,7 @@ inline void radiusScanSoa(const T *qp, const T *leaf_soa, std::size_t count, std
     const auto emitGroup = [&](__m256 acc, std::size_t outBase) noexcept {
       auto m = static_cast<unsigned>(_mm256_movemask_ps(_mm256_cmp_ps(acc, rsq, _CMP_LE_OS)));
       while (m != 0) {
-        sink(outBase + static_cast<std::size_t>(__builtin_ctz(m)));
+        sink(outBase + static_cast<std::size_t>(std::countr_zero(m)));
         m &= m - 1;
       }
     };
@@ -190,17 +191,18 @@ inline void radiusScanSoa(const T *qp, const T *leaf_soa, std::size_t count, std
         sink(p);
       }
     }
-    return;
-  }
+  } else
 #endif
-  for (std::size_t p = 0; p < count; ++p) {
-    T s = T{0};
-    for (std::size_t f = 0; f < d; ++f) {
-      const T diff = leaf_soa[(f * count) + p] - qp[f];
-      s += diff * diff;
-    }
-    if (s <= radius_sq) {
-      sink(p);
+  {
+    for (std::size_t p = 0; p < count; ++p) {
+      T s = T{0};
+      for (std::size_t f = 0; f < d; ++f) {
+        const T diff = leaf_soa[(f * count) + p] - qp[f];
+        s += diff * diff;
+      }
+      if (s <= radius_sq) {
+        sink(p);
+      }
     }
   }
 }
@@ -227,7 +229,7 @@ inline void radiusScanSoaPair(const T *qp0, const T *qp1, const T *leaf_soa, std
     const auto emitGroup = [&rsq](__m256 acc, std::size_t outBase, auto &sink) noexcept {
       auto m = static_cast<unsigned>(_mm256_movemask_ps(_mm256_cmp_ps(acc, rsq, _CMP_LE_OS)));
       while (m != 0) {
-        sink(outBase + static_cast<std::size_t>(__builtin_ctz(m)));
+        sink(outBase + static_cast<std::size_t>(std::countr_zero(m)));
         m &= m - 1;
       }
     };
@@ -289,11 +291,12 @@ inline void radiusScanSoaPair(const T *qp0, const T *qp1, const T *leaf_soa, std
         emit1(p);
       }
     }
-    return;
-  }
+  } else
 #endif
-  radiusScanSoa(qp0, leaf_soa, count, d, radius_sq, emit0);
-  radiusScanSoa(qp1, leaf_soa, count, d, radius_sq, emit1);
+  {
+    radiusScanSoa(qp0, leaf_soa, count, d, radius_sq, emit0);
+    radiusScanSoa(qp1, leaf_soa, count, d, radius_sq, emit1);
+  }
 }
 
 } // namespace clustering::math::detail

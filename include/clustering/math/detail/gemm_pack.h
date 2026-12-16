@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "clustering/compiler.h"
 #include "clustering/math/detail/gemm_kernel_scalar.h"
 #include "clustering/math/detail/matrix_desc.h"
 
@@ -23,7 +24,7 @@ namespace clustering::math::detail {
  * apart. The destination layout is the @c Ap panel layout the 8x6 microkernel consumes:
  * `dst[k*8 + r]` holds `src[r]`[k].
  */
-[[gnu::always_inline]] inline void
+CLUSTERING_ALWAYS_INLINE inline void
 transpose8x8Avx2F32(const float *src, std::ptrdiff_t srcRowStride, float *dst) noexcept {
   const __m256 v0 = _mm256_loadu_ps(src + (0 * srcRowStride));
   const __m256 v1 = _mm256_loadu_ps(src + (1 * srcRowStride));

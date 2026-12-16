@@ -26,7 +26,7 @@ namespace clustering::math::distance::detail {
  * @param n Number of elements in @p a and @p b.
  * @return `sum_{i=0..n-1}` (a[i] - b[i])^2 as @c float.
  */
-inline float sqEuclideanAvx2F32(const float *__restrict__ a, const float *__restrict__ b,
+inline float sqEuclideanAvx2F32(const float *__restrict a, const float *__restrict b,
                                 std::size_t n) noexcept {
   __m256 sum_vec = _mm256_setzero_ps();
 

@@ -16,6 +16,7 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: C++",
     "Programming Language :: Python :: 3",
@@ -94,6 +95,9 @@ version_files = [
 [tool.scikit-build]
 cmake.source-dir = "python"
 cmake.build-type = "Release"
+# Install only the extension's own component: citor's install rules would put
+# its headers into the wheel.
+install.components = ["python"]
 wheel.packages = ["python/clustering"]
 # The sdist carries only what the extension build reads. Everything at the top
 # level is left out unless sdist.include names it, so a new folder or a build
@@ -113,11 +117,11 @@ sdist.include = [
 [tool.scikit-build.cmake.define]
 CMAKE_CXX_STANDARD = "20"
 
-# Wheels: CPython on x86-64 Linux. The library has no build for other
-# platforms yet. Free-threaded interpreters are left out until the extension
-# declares that it runs without the GIL.
+# Wheels: CPython on x86-64 Linux and x86-64 Windows. The library has no build
+# for other platforms yet. Free-threaded interpreters are left out until the
+# extension declares that it runs without the GIL.
 [tool.cibuildwheel]
-build = "cp3*-manylinux_x86_64"
+build = ["cp3*-manylinux_x86_64", "cp3*-win_amd64"]
 skip = "cp3??t-*"
 test-requires = ["scikit-learn"]
 test-command = [
@@ -125,3 +129,10 @@ test-command = [
     "python {project}/tests/python/test_kmeans_binding.py",
     "python {project}/tests/python/test_hdbscan.py",
 ]
+
+# The extension links the C++ runtime library msvcp140.dll, which Python does
+# not ship. delvewheel copies it into the wheel under a name of its own, so it
+# cannot clash with the copy another package loads.
+[tool.cibuildwheel.windows]
+before-build = "pip install delvewheel"
+repair-wheel-command = "delvewheel repair -w {dest_dir} {wheel}"

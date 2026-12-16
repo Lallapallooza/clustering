@@ -17,6 +17,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
 #include "clustering/ndarray_range.h"
 
 namespace clustering {
@@ -34,7 +38,7 @@ struct BorrowedTag {};
  * @brief Process-global counter of non-empty @c AlignedAllocator::allocate calls.
  *
  * Test-only surface. Incremented on every @c allocate that actually issues a backing
- * @c std::aligned_alloc (the `n == 0` short-circuit does not count). Empty-allocation
+ * @c alignedAlloc (the `n == 0` short-circuit does not count). Empty-allocation
  * short-circuits leave the counter untouched so caller-side reads are stable.
  *
  * Callers wrap an instrumented region with a read before and after, asserting the delta
@@ -47,7 +51,31 @@ inline std::atomic<std::uint64_t> &alignedAllocCallCount() noexcept {
 }
 
 /**
- * @brief Stateless allocator that returns @p Align -byte aligned blocks from std::aligned_alloc.
+ * @brief Returns @p bytes of storage aligned to @p align bytes, or null on failure.
+ *
+ * @p bytes must be a multiple of @p align. Windows has no @c std::aligned_alloc, because its
+ * @c free cannot release such a block; there the pair is @c _aligned_malloc and
+ * @c _aligned_free. Release the block with @c alignedFree, never with @c std::free.
+ */
+inline void *alignedAlloc(std::size_t align, std::size_t bytes) noexcept {
+#ifdef _WIN32
+  return _aligned_malloc(bytes, align);
+#else
+  return std::aligned_alloc(align, bytes);
+#endif
+}
+
+/// Releases a block from @c alignedAlloc. A null @p ptr is a no-op.
+inline void alignedFree(void *ptr) noexcept {
+#ifdef _WIN32
+  _aligned_free(ptr);
+#else
+  std::free(ptr);
+#endif
+}
+
+/**
+ * @brief Stateless allocator that returns @p Align -byte aligned blocks from @c alignedAlloc.
  *
  * @tparam T Element type.
  * @tparam Align Required alignment in bytes.
@@ -75,20 +103,20 @@ public:
   template <typename U> AlignedAllocator(const AlignedAllocator<U, Align> & /*unused*/) noexcept {}
 
   pointer allocate(size_type n) {
-    // std::aligned_alloc(Align, 0) is implementation-defined; bypass it explicitly.
+    // A zero-byte aligned allocation is implementation-defined; bypass it explicitly.
     if (n == 0) {
       return nullptr;
     }
     const size_type bytes = n * sizeof(T);
     const size_type aligned_bytes = (bytes + Align - 1) / Align * Align;
     alignedAllocCallCount().fetch_add(1, std::memory_order_relaxed);
-    if (auto *ptr = static_cast<pointer>(std::aligned_alloc(Align, aligned_bytes))) {
+    if (auto *ptr = static_cast<pointer>(alignedAlloc(Align, aligned_bytes))) {
       return ptr;
     }
     throw std::bad_alloc();
   }
 
-  void deallocate(pointer ptr, size_type /*n*/) noexcept { std::free(ptr); }
+  void deallocate(pointer ptr, size_type /*n*/) noexcept { alignedFree(ptr); }
 };
 
 template <class T, class U, std::size_t Align>
@@ -538,7 +566,7 @@ public:
   /**
    * @brief Returns `data()` with an alignment hint of @p A bytes applied.
    *
-   * Calls @c __builtin_assume_aligned so downstream SIMD intrinsics (e.g. @c _mm256_load_ps)
+   * Calls @c std::assume_aligned so downstream SIMD intrinsics (e.g. @c _mm256_load_ps)
    * can assume an @p A -byte aligned pointer and emit aligned-load instructions under @c -O2.
    * The debug @c assert guards against feeding an unaligned borrow into this path.
    *
@@ -548,13 +576,13 @@ public:
    */
   template <std::size_t A> T *alignedData() noexcept {
     assert(isAligned<A>() && "alignedData<A>() requires A-byte aligned data");
-    return static_cast<T *>(__builtin_assume_aligned(m_data, A));
+    return std::assume_aligned<A>(m_data);
   }
 
   /// Read-only overload of `alignedData<A>`; attaches the same alignment hint to the pointer.
   template <std::size_t A> const T *alignedData() const noexcept {
     assert(isAligned<A>() && "alignedData<A>() requires A-byte aligned data");
-    return static_cast<const T *>(__builtin_assume_aligned(m_data, A));
+    return std::assume_aligned<A>(static_cast<const T *>(m_data));
   }
 
   /**

@@ -20,6 +20,22 @@ using clustering::math::randUniformU64;
 using clustering::math::randUnit;
 using clustering::math::weightedCategorical;
 using clustering::math::xoshiro256ss;
+using clustering::math::detail::mulHigh64;
+using clustering::math::detail::mulHigh64Portable;
+using clustering::math::detail::pcg64Seed;
+using clustering::math::detail::pcg64Step;
+using clustering::math::detail::Uint128Limbs;
+
+namespace {
+
+// Second PCG64 vector: a stream id with its top bit set.
+constexpr std::uint64_t kTopBitStreamSeed = 0x0123456789ABCDEFULL;
+constexpr std::uint64_t kTopBitStream = 0xFEDCBA9876543210ULL;
+constexpr std::array<std::uint64_t, 5> kTopBitStreamExpected = {
+    0x18fe1e32ecc0e10eULL, 0x5effd6fb2015e7bfULL, 0x1e3c28fbaa323e06ULL, 0x33d2b9abb36d9152ULL,
+    0x65fb790e51f9b2c3ULL};
+
+} // namespace
 
 TEST(PCG64, AdvanceStateIsDeterministic) {
   pcg64 a;
@@ -55,6 +71,54 @@ TEST(PCG64, MatchesReferenceVector) {
   rng.seed(42ULL, 0ULL);
   for (std::size_t i = 0; i < expected.size(); ++i) {
     EXPECT_EQ(advanceState(rng), expected[i]) << "mismatch at index " << i;
+  }
+}
+
+// The top bit of the stream id lands in the high word of the 128-bit increment, which the
+// stream-0 vector never reaches. Vector computed with arbitrary-precision integers from the same
+// algorithm.
+TEST(PCG64, MatchesReferenceVectorOnStreamWithTopBitSet) {
+  pcg64 rng;
+  rng.seed(kTopBitStreamSeed, kTopBitStream);
+  for (std::size_t i = 0; i < kTopBitStreamExpected.size(); ++i) {
+    EXPECT_EQ(advanceState(rng), kTopBitStreamExpected[i]) << "mismatch at index " << i;
+  }
+}
+
+// pcg64 keeps its state in two 64-bit words on compilers without a native 128-bit integer. Run
+// the generator through that type on every compiler, so the vectors guard both state types.
+TEST(PCG64, TwoWordStateMatchesReferenceVectors) {
+  const std::array<std::uint64_t, 5> stream0Expected = {
+      0x63b4a3a813ce70faULL, 0x3f042f649083f6aaULL, 0x649af5df021045f2ULL, 0x1b7f129837b93984ULL,
+      0x8306f9f6d118d044ULL};
+  Uint128Limbs state;
+  Uint128Limbs inc;
+  pcg64Seed(state, inc, 42ULL, 0ULL);
+  for (std::size_t i = 0; i < stream0Expected.size(); ++i) {
+    EXPECT_EQ(pcg64Step(state, inc), stream0Expected[i]) << "mismatch at index " << i;
+  }
+
+  pcg64Seed(state, inc, kTopBitStreamSeed, kTopBitStream);
+  for (std::size_t i = 0; i < kTopBitStreamExpected.size(); ++i) {
+    EXPECT_EQ(pcg64Step(state, inc), kTopBitStreamExpected[i]) << "mismatch at index " << i;
+  }
+}
+
+// The two-word product takes its high half from mulHigh64, which has one route per compiler.
+// Pin the answers, then hold the 64-bit-only route to the fast one on spread-out operands.
+TEST(MulHigh64, KnownProductsAndPortableRouteAgree) {
+  EXPECT_EQ(mulHigh64(0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL), 0xFFFFFFFFFFFFFFFEULL);
+  EXPECT_EQ(mulHigh64(0x0000000100000000ULL, 0x0000000100000000ULL), 1ULL);
+  EXPECT_EQ(mulHigh64(0xDEADBEEFCAFEBABEULL, 0x0123456789ABCDEFULL), 0x00FD5BDEEEB2A01DULL);
+  EXPECT_EQ(mulHigh64(0x8000000000000000ULL, 3ULL), 1ULL);
+  EXPECT_EQ(mulHigh64(0ULL, 0xFFFFFFFFFFFFFFFFULL), 0ULL);
+
+  xoshiro256ss rng;
+  rng.seed(0x5EEDULL);
+  for (std::size_t i = 0; i < 4096; ++i) {
+    const std::uint64_t a = advanceState(rng);
+    const std::uint64_t b = advanceState(rng);
+    ASSERT_EQ(mulHigh64Portable(a, b), mulHigh64(a, b)) << "a=" << a << " b=" << b;
   }
 }
 

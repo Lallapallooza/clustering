@@ -40,13 +40,13 @@ void gemmKernel8x6Avx2F32(const float *ap, const float *bp, float *tile, std::si
   constexpr std::size_t kMr = kKernelMr<float>;
   constexpr std::size_t kNr = kKernelNr<float>;
 
-  // __restrict__ locals captured at the kernel top per the codegen-discipline convention. The
+  // __restrict locals captured at the kernel top per the codegen-discipline convention. The
   // compiler must prove non-aliasing across the K-loop before it can pin the six accumulators
   // in YMM registers and fully unroll the inner body; any descriptor-field read inside the
   // loop body breaks that proof.
-  const float *__restrict__ apLocal = ap;
-  const float *__restrict__ bpLocal = bp;
-  float *__restrict__ tLocal = tile;
+  const float *__restrict apLocal = ap;
+  const float *__restrict bpLocal = bp;
+  float *__restrict tLocal = tile;
   const std::size_t kcLocal = kc;
 
   __m256 c0a = _mm256_setzero_ps();
@@ -137,9 +137,9 @@ void gemmKernel8x4Avx2F32(const float *ap, const float *bp, float *tile, std::si
   constexpr std::size_t kMr = kKernelMr<float>;
   constexpr std::size_t kNr = kKernelNr<float>;
 
-  const float *__restrict__ apLocal = ap;
-  const float *__restrict__ bpLocal = bp;
-  float *__restrict__ tLocal = tile;
+  const float *__restrict apLocal = ap;
+  const float *__restrict bpLocal = bp;
+  float *__restrict tLocal = tile;
   const std::size_t kcLocal = kc;
 
   __m256 c0a = _mm256_setzero_ps();

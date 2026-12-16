@@ -81,13 +81,14 @@ inline void columnwiseAccumSumSq(const T *row, std::size_t d, T *colSum, T *colS
 #ifdef CLUSTERING_USE_AVX2
   if constexpr (std::is_same_v<T, float>) {
     columnwiseAccumSumSqAvx2F32(row, d, colSum, colSumSq);
-    return;
-  }
+  } else
 #endif
-  for (std::size_t t = 0; t < d; ++t) {
-    const T v = row[t];
-    colSum[t] += v;
-    colSumSq[t] += v * v;
+  {
+    for (std::size_t t = 0; t < d; ++t) {
+      const T v = row[t];
+      colSum[t] += v;
+      colSumSq[t] += v * v;
+    }
   }
 }
 
@@ -103,14 +104,15 @@ inline void kahanAddRow(const T *row, std::size_t d, T *sumRow, T *compRow) noex
 #ifdef CLUSTERING_USE_AVX2
   if constexpr (std::is_same_v<T, float>) {
     kahanAddRowAvx2F32(row, d, sumRow, compRow);
-    return;
-  }
+  } else
 #endif
-  for (std::size_t t = 0; t < d; ++t) {
-    const T y = row[t] - compRow[t];
-    const T tv = sumRow[t] + y;
-    compRow[t] = (tv - sumRow[t]) - y;
-    sumRow[t] = tv;
+  {
+    for (std::size_t t = 0; t < d; ++t) {
+      const T y = row[t] - compRow[t];
+      const T tv = sumRow[t] + y;
+      compRow[t] = (tv - sumRow[t]) - y;
+      sumRow[t] = tv;
+    }
   }
 }
 

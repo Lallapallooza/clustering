@@ -18,7 +18,7 @@ API docs: [Lallapallooza.github.io/clustering](https://Lallapallooza.github.io/c
 - Python binding via nanobind (zero-copy output).
 
 ## Installation
-**C++ 20 compiler is required.**
+**C++ 20 compiler is required.** CI builds and tests the library with GCC 14, Clang 19 and MSVC 2022 (x64).
 
 ### C++ via CPM (recommended)
 
@@ -48,7 +48,7 @@ target_link_libraries(MyTargetName PRIVATE clustering::clustering)
 clustering depends on citor. ConanCenter has no citor package, so build both packages from their recipes. Run these commands in a clustering checkout:
 
 ```bash
-git clone --branch v0.6.1 https://github.com/Lallapallooza/citor.git
+git clone --branch v0.6.7 https://github.com/Lallapallooza/citor.git
 conan create citor/packaging/conan
 conan create packaging/conan -s compiler.cppstd=20
 conan install --requires=clustering/0.13.0 -s compiler.cppstd=20
@@ -66,7 +66,7 @@ The `with_avx2` option is `True` by default. On x86 it adds the AVX2 compiler fl
 The overlay port builds the clustering checkout that contains it. Check out the tag that you want, then run these commands in the checkout:
 
 ```bash
-git clone --branch v0.6.1 https://github.com/Lallapallooza/citor.git
+git clone --branch v0.6.7 https://github.com/Lallapallooza/citor.git
 vcpkg install clustering \
   --overlay-ports=packaging/vcpkg/ports \
   --overlay-ports=citor/packaging/vcpkg/ports
@@ -94,7 +94,7 @@ pip install clustering-cpp
 
 The PyPI project is named `clustering-cpp`. The module you import is `clustering`.
 
-Wheels are published for CPython 3.10 and later on x86-64 Linux. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
+Wheels are published for CPython 3.10 and later on x86-64 Linux and x86-64 Windows. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
 
 ### Python via `uv` from GitHub
 

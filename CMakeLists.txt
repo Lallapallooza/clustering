@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES
 )
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
-include(CheckCXXCompilerFlag)
+include(cmake/Avx2Flags.cmake)
 include(cmake/CPM.cmake)
 include(cmake/Tooling.cmake)
 include(cmake/CitorDep.cmake)
@@ -29,7 +29,6 @@ option(
     "Build API documentation (Doxygen + doxygen-awesome-css)"
     OFF
 )
-check_cxx_compiler_flag("-mavx2" CLUSTERING_COMPILER_SUPPORTS_AVX2)
 set(CLUSTERING_USE_AVX2
     ${CLUSTERING_COMPILER_SUPPORTS_AVX2}
     CACHE BOOL
@@ -48,9 +47,17 @@ target_include_directories(
 )
 target_compile_features(clustering_header_lib INTERFACE cxx_std_20)
 target_link_libraries(clustering_header_lib INTERFACE citor::citor)
+# MSVC gives every inline function and template instantiation its own section.
+# A Debug build drops none of them, and a file that includes dbscan.h then
+# needs more sections than a default object file holds (error C1128).
+target_compile_options(
+    clustering_header_lib
+    INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
 
-# Top-level-only: enforce -Wall -Wextra -Werror on our executables.
-# Consumers that pull us in as a subdirectory do not inherit these flags.
+# Top-level-only: enforce -Wall -Wextra -Werror (/W4 /WX with MSVC) on our
+# executables. Consumers that pull us in as a subdirectory do not inherit
+# these flags.
 add_library(clustering_warnings INTERFACE)
 if(CLUSTERING_IS_TOP_LEVEL)
     target_compile_options(
@@ -58,6 +65,7 @@ if(CLUSTERING_IS_TOP_LEVEL)
         INTERFACE
             $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wall;-Wextra;-Werror>
             $<$<CXX_COMPILER_ID:GNU>:-Wno-ignored-attributes>
+            $<$<CXX_COMPILER_ID:MSVC>:/W4;/WX>
     )
 endif()
 
@@ -74,7 +82,10 @@ if(CLUSTERING_USE_AVX2)
     if(NOT CLUSTERING_COMPILER_SUPPORTS_AVX2)
         message(FATAL_ERROR "AVX2 not supported but requested")
     endif()
-    target_compile_options(clustering_header_lib INTERFACE -mavx2 -mfma)
+    target_compile_options(
+        clustering_header_lib
+        INTERFACE ${CLUSTERING_AVX2_FLAGS}
+    )
     target_compile_definitions(
         clustering_header_lib
         INTERFACE CLUSTERING_USE_AVX2

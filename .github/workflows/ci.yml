@@ -128,6 +128,42 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -j
 
+  # The Windows wheels are built with MSVC, so the headers have to stay valid
+  # for it. This row builds and runs the C++ test suite with MSVC.
+  windows-msvc:
+    name: msvc-2022
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      # The Visual Studio generator compiles one file at a time per target
+      # unless the compiler gets /MP. cl reads extra options from CL.
+      CL: /MP
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CPM source cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('cmake/CPM.cmake', 'cmake/GTestDep.cmake', 'cmake/CitorDep.cmake') }}
+          restore-keys: |
+            cpm-${{ runner.os }}-
+
+      - name: Configure
+        env:
+          CPM_SOURCE_CACHE: ${{ github.workspace }}/.cache/CPM
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DCLUSTERING_BUILD_BENCHMARK=OFF
+          -DCLUSTERING_BUILD_DEMO=OFF
+          -DCLUSTERING_ENABLE_CLANG_TIDY=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure -j 4
+
   asan-ubsan:
     name: asan+ubsan
     runs-on: ubuntu-24.04
@@ -445,5 +481,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: python-dist
+          path: wheelhouse/*
+          retention-days: 7
+
+  # Windows wheels come from MSVC. Like the Linux job, this builds the oldest
+  # and the newest supported Python the way the release workflow does and runs
+  # the binding tests against them.
+  python-wheel-windows:
+    name: python wheel (windows)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test the oldest and newest wheels
+        uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: cp310-win_amd64 cp315-win_amd64
+      - name: Check the metadata PyPI will read
+        shell: bash
+        run: pipx run twine check --strict wheelhouse/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist-windows
           path: wheelhouse/*
           retention-days: 7

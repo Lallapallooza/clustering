@@ -9,10 +9,9 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(nanobind CONFIG REQUIRED)
 
-include(CheckCXXCompilerFlag)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/Avx2Flags.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CPM.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CitorDep.cmake)
-check_cxx_compiler_flag("-mavx2" CLUSTERING_COMPILER_SUPPORTS_AVX2)
 
 nanobind_add_module(_clustering src/_bindings.cpp)
 
@@ -34,7 +33,7 @@ target_compile_definitions(
 )
 
 if(CLUSTERING_COMPILER_SUPPORTS_AVX2)
-    target_compile_options(_clustering PRIVATE -mavx2 -mfma)
+    target_compile_options(_clustering PRIVATE ${CLUSTERING_AVX2_FLAGS})
     target_compile_definitions(_clustering PRIVATE CLUSTERING_USE_AVX2)
     set(CLUSTERING_PY_AVX2 "True")
 else()
@@ -51,8 +50,13 @@ file(
 
 # The extension and the generated file go inside the clustering package that
 # scikit-build-core copies from python/clustering.
-install(TARGETS _clustering LIBRARY DESTINATION clustering)
+# The wheel takes only the `python` component (install.components in
+# pyproject.toml). Without it the wheel also carries the install rules of
+# citor: its headers and CMake package files, as top-level `include` and `lib`
+# folders in site-packages.
+install(TARGETS _clustering LIBRARY DESTINATION clustering COMPONENT python)
 install(
     FILES "${CMAKE_CURRENT_BINARY_DIR}/_build_config.py"
     DESTINATION clustering
+    COMPONENT python
 )

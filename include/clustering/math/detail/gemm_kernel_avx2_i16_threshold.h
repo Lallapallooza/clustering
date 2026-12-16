@@ -1,8 +1,11 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+
+#include "clustering/compiler.h"
 
 #ifdef CLUSTERING_USE_AVX2
 #include <immintrin.h>
@@ -37,7 +40,7 @@ namespace clustering::math::detail {
  * @param sink        `void(std::size_t, std::size_t)` candidate callback.
  */
 template <class Emit>
-[[gnu::always_inline]] inline void gemmKernel16x6Avx2I16Threshold(
+CLUSTERING_ALWAYS_INLINE inline void gemmKernel16x6Avx2I16Threshold(
     const std::int16_t *apPanel, const std::int16_t *bpPanel, std::size_t kcPairs,
     const float *aRowNormsQ, const float *bColNormsQ, std::size_t rowBase, std::size_t colBase,
     std::size_t validRows, std::size_t validCols, float qThresholdSq, Emit &&sink) {
@@ -45,8 +48,8 @@ template <class Emit>
   constexpr std::size_t kNr = 6;
   constexpr std::size_t kRows16 = 16;
 
-  const std::int16_t *__restrict__ apLocal = apPanel;
-  const std::int16_t *__restrict__ bpLocal = bpPanel;
+  const std::int16_t *__restrict apLocal = apPanel;
+  const std::int16_t *__restrict bpLocal = bpPanel;
   const std::size_t pairsLocal = kcPairs;
 
   __m256i c0lo = _mm256_setzero_si256();
@@ -137,7 +140,7 @@ template <class Emit>
   for (std::size_t c = 0; c < validCols; ++c) {
     auto m = static_cast<std::uint16_t>(masks[c] & rowMask);
     while (m != 0) {
-      const int bit = __builtin_ctz(static_cast<unsigned>(m));
+      const int bit = std::countr_zero(static_cast<unsigned>(m));
       sink(rowBase + static_cast<std::size_t>(bit), colBase + c);
       m = static_cast<std::uint16_t>(m & (m - 1));
     }

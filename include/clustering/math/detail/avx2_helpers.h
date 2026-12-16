@@ -91,13 +91,15 @@ template <class T>
       tail += a[k] * b[k];
     }
     return horizontalSumAvx2(_mm256_add_pd(acc0, acc1)) + tail;
-  }
+  } else
 #endif
-  T s = T{0};
-  for (std::size_t t = 0; t < d; ++t) {
-    s += a[t] * b[t];
+  {
+    T s = T{0};
+    for (std::size_t t = 0; t < d; ++t) {
+      s += a[t] * b[t];
+    }
+    return s;
   }
-  return s;
 }
 
 /**
@@ -160,13 +162,15 @@ template <class T>
       tail += a[k] * b[k];
     }
     return horizontalSumAvx2(_mm256_add_pd(acc0, acc1)) + tail;
-  }
+  } else
 #endif
-  T s = T{0};
-  for (std::size_t t = 0; t < d; ++t) {
-    s += a[t] * b[t];
+  {
+    T s = T{0};
+    for (std::size_t t = 0; t < d; ++t) {
+      s += a[t] * b[t];
+    }
+    return s;
   }
-  return s;
 }
 
 template <class T> [[nodiscard]] inline T sqEuclideanFromDot(T normA, T normB, T dot) noexcept {

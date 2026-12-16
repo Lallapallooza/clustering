@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "clustering/compiler.h"
 #include "clustering/math/detail/avx2_helpers.h"
 
 #ifdef CLUSTERING_USE_AVX2
@@ -40,9 +41,9 @@ namespace clustering::math::detail {
  * @param out   Length-@p count output; each entry is the squared distance to the matching row.
  */
 template <class T>
-[[gnu::always_inline]] inline void sqDistancesAosBlock(const T *query, const T *leaf,
-                                                       std::size_t count, std::size_t d,
-                                                       T *out) noexcept {
+CLUSTERING_ALWAYS_INLINE inline void sqDistancesAosBlock(const T *query, const T *leaf,
+                                                         std::size_t count, std::size_t d,
+                                                         T *out) noexcept {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "sqDistancesAosBlock: T must be float or double.");
 #ifdef CLUSTERING_USE_AVX2

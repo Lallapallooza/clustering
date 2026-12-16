@@ -12,6 +12,7 @@
 #endif
 
 #include "clustering/always_assert.h"
+#include "clustering/compiler.h"
 #include "clustering/math/detail/avx2_helpers.h"
 #include "clustering/math/detail/avx2_reductions.h"
 #include "clustering/math/detail/inverse_cdf_blocks.h"
@@ -352,7 +353,7 @@ private:
   }
 
   /// O(1) draw from the alias table.
-  [[gnu::always_inline]] std::size_t sampleFromAlias(math::pcg64 &rng, std::size_t n) noexcept {
+  CLUSTERING_ALWAYS_INLINE std::size_t sampleFromAlias(math::pcg64 &rng, std::size_t n) noexcept {
     const std::uint64_t r = math::randUniformU64(rng);
     const auto i = static_cast<std::size_t>(r % static_cast<std::uint64_t>(n));
     const T u = math::randUnit<T>(rng);
@@ -398,10 +399,11 @@ private:
 #ifdef CLUSTERING_USE_AVX2
         if constexpr (std::is_same_v<T, float>) {
           outIdx[t] = lo + inverseCdfPickInBlock8F32(q + lo, rem);
-          continue;
-        }
+        } else
 #endif
-        outIdx[t] = inverseCdfPickInRange(q, lo, lo + kCdfBlockElems, rem);
+        {
+          outIdx[t] = inverseCdfPickInRange(q, lo, lo + kCdfBlockElems, rem);
+        }
       } else {
         outIdx[t] = inverseCdfPickInRange(q, lo, n, rem);
       }
@@ -410,37 +412,38 @@ private:
 
   /// Routes the batched min-distance scan to the AVX2 tile kernel for `T == float`; falls
   /// back to a per-query @ref sqDistancesAosBlock + scalar min for `T == double`.
-  [[gnu::always_inline]] void minDistBatchedFromIdx(const T *xData, std::size_t d,
-                                                    const std::size_t *yIdx, std::size_t qCount,
-                                                    const T *centroids, std::size_t cCount,
-                                                    T *out) noexcept {
+  CLUSTERING_ALWAYS_INLINE void minDistBatchedFromIdx(const T *xData, std::size_t d,
+                                                      const std::size_t *yIdx, std::size_t qCount,
+                                                      const T *centroids, std::size_t cCount,
+                                                      T *out) noexcept {
 #ifdef CLUSTERING_USE_AVX2
     if constexpr (std::is_same_v<T, float>) {
       minDistBatchedAvx2F32(xData, d, yIdx, qCount, centroids, cCount, out);
-      return;
-    }
+    } else
 #endif
-    for (std::size_t t = 0; t < qCount; ++t) {
-      const T *qrow = xData + (yIdx[t] * d);
-      T best = std::numeric_limits<T>::infinity();
-      // Block of 4 to amortise the hsum.
-      alignas(16) std::array<T, 4> blockOut{};
-      std::size_t j = 0;
-      for (; j + 4 <= cCount; j += 4) {
-        sqDistancesAosBlock<T>(qrow, centroids + (j * d), 4, d, blockOut.data());
-        for (std::size_t r = 0; r < 4; ++r) {
-          if (blockOut[r] < best) {
-            best = blockOut[r];
+    {
+      for (std::size_t t = 0; t < qCount; ++t) {
+        const T *qrow = xData + (yIdx[t] * d);
+        T best = std::numeric_limits<T>::infinity();
+        // Block of 4 to amortise the hsum.
+        alignas(16) std::array<T, 4> blockOut{};
+        std::size_t j = 0;
+        for (; j + 4 <= cCount; j += 4) {
+          sqDistancesAosBlock<T>(qrow, centroids + (j * d), 4, d, blockOut.data());
+          for (std::size_t r = 0; r < 4; ++r) {
+            if (blockOut[r] < best) {
+              best = blockOut[r];
+            }
           }
         }
-      }
-      for (; j < cCount; ++j) {
-        const T dsq = sqEuclideanRowPtr(qrow, centroids + (j * d), d);
-        if (dsq < best) {
-          best = dsq;
+        for (; j < cCount; ++j) {
+          const T dsq = sqEuclideanRowPtr(qrow, centroids + (j * d), d);
+          if (dsq < best) {
+            best = dsq;
+          }
         }
+        out[t] = best;
       }
-      out[t] = best;
     }
   }
 

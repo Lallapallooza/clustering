@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "clustering/always_assert.h"
+#include "clustering/compiler.h"
 #include "clustering/kmeans/detail/convergence.h"
 #include "clustering/kmeans/detail/empty_cluster.h"
 #include "clustering/kmeans/policy/greedy_kmpp_seeder.h"
@@ -300,9 +301,9 @@ private:
 
   /// Scatter row @p i into slot @p slot's partial slab keyed by the row's label. Force-inlined
   /// so the low-d tile loops keep the slab bases hoisted instead of paying a call per row.
-  [[gnu::always_inline]] void scatterRowToSlab(const T *xBase, const std::int32_t *labelsBase,
-                                               std::size_t i, std::size_t slot, std::size_t k,
-                                               std::size_t d, bool useKahan) noexcept {
+  CLUSTERING_ALWAYS_INLINE void scatterRowToSlab(const T *xBase, const std::int32_t *labelsBase,
+                                                 std::size_t i, std::size_t slot, std::size_t k,
+                                                 std::size_t d, bool useKahan) noexcept {
     const std::int32_t lbl = labelsBase[i];
     if (lbl < 0 || std::cmp_greater_equal(lbl, k)) {
       return;

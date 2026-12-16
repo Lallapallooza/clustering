@@ -31,9 +31,9 @@ namespace clustering::math::detail {
  * @param d      Number of dimensions.
  * @return `sum_{j=0..d-1}` max(0, max(boxMin[j]-point[j], point[j]-boxMax[j]))^2.
  */
-[[nodiscard]] inline float pointAabbGapSqAvx2F32(const float *__restrict__ point,
-                                                 const float *__restrict__ boxMin,
-                                                 const float *__restrict__ boxMax,
+[[nodiscard]] inline float pointAabbGapSqAvx2F32(const float *__restrict point,
+                                                 const float *__restrict boxMin,
+                                                 const float *__restrict boxMax,
                                                  std::size_t d) noexcept {
   __m256 acc = _mm256_setzero_ps();
   const __m256 zero = _mm256_setzero_ps();
