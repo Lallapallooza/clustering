@@ -147,9 +147,8 @@ jobs:
   # Build the PyPI files for the tag this run released: the tag the bump job
   # pushed, a hand-pushed tag, or the tag named in a manual run. Both release
   # jobs are skipped in some runs, so the condition names each case.
-  # One job per platform. The Linux job also builds the sdist. PyPI gets the
-  # files only when both jobs pass, so a release never has wheels for one
-  # platform alone.
+  # One job per platform. The Linux x86-64 job also builds the sdist. PyPI gets
+  # the files only when all jobs pass, so a release never lacks a platform.
   build-dist:
     name: build ${{ matrix.name }}
     needs: [bump-and-release, release-on-tag]
@@ -167,6 +166,10 @@ jobs:
           - name: Linux wheels and sdist
             os: ubuntu-24.04
             artifact: python-dist-linux
+            sdist: true
+          - name: Linux aarch64 wheels
+            os: ubuntu-24.04-arm
+            artifact: python-dist-linux-aarch64
           - name: Windows wheels
             os: windows-2022
             artifact: python-dist-windows
@@ -181,7 +184,7 @@ jobs:
       - name: Build and test the wheels
         uses: pypa/cibuildwheel@v4.4.0
       - name: Build the sdist
-        if: runner.os == 'Linux'
+        if: matrix.sdist
         run: pipx run build --sdist --outdir wheelhouse
       - name: Check the metadata PyPI will read
         shell: bash

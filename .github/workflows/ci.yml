@@ -12,13 +12,19 @@ concurrency:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04]
         compiler: [clang-19, gcc-14]
-    name: ${{ matrix.compiler }}
+        include:
+          # GCC 14 is also the compiler that builds the aarch64 wheels.
+          - os: ubuntu-24.04-arm
+            compiler: gcc-14
+            suffix: -aarch64
+    name: ${{ matrix.compiler }}${{ matrix.suffix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,7 +70,7 @@ jobs:
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ${{ matrix.compiler }}-ci
+          key: ${{ matrix.compiler }}${{ matrix.suffix }}-ci
           max-size: 500M
 
       - name: Configure
@@ -479,24 +485,34 @@ jobs:
           path: wheelhouse/*
           retention-days: 7
 
-  # Windows wheels come from MSVC. Like the Linux job, this builds the oldest
+  # The other two wheel platforms. Like the job above, this builds the oldest
   # and the newest supported Python the way the release workflow does and runs
   # the binding tests against them.
-  python-wheel-windows:
-    name: python wheel (windows)
-    runs-on: windows-2022
+  python-wheel-platforms:
+    name: python wheel (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-2022
+            platform: win_amd64
+          - name: aarch64
+            os: ubuntu-24.04-arm
+            platform: manylinux_aarch64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build and test the oldest and newest wheels
         uses: pypa/cibuildwheel@v4.4.0
         env:
-          CIBW_BUILD: cp310-win_amd64 cp315-win_amd64
+          CIBW_BUILD: cp310-${{ matrix.platform }} cp315-${{ matrix.platform }}
       - name: Check the metadata PyPI will read
         shell: bash
         run: pipx run twine check --strict wheelhouse/*
       - uses: actions/upload-artifact@v4
         with:
-          name: python-dist-windows
+          name: python-dist-${{ matrix.name }}
           path: wheelhouse/*
           retention-days: 7
