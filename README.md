@@ -18,7 +18,7 @@ API docs: [Lallapallooza.github.io/clustering](https://Lallapallooza.github.io/c
 - Python binding via nanobind (zero-copy output).
 
 ## Installation
-**C++ 20 compiler is required.** CI builds and tests the library with GCC 14, Clang 19 and MSVC 2022 (x64).
+**C++ 20 compiler is required.** CI builds and tests the library with GCC 14 (x86-64 and aarch64), Clang 19 and MSVC 2022 (x64).
 
 ### C++ via CPM (recommended)
 
@@ -94,7 +94,7 @@ pip install clustering-cpp
 
 The PyPI project is named `clustering-cpp`. The module you import is `clustering`.
 
-Wheels are published for CPython 3.10 and later on x86-64 Linux and x86-64 Windows. They need a CPU with AVX2 and FMA. On other platforms pip builds from source, which is not tested.
+Wheels are published for CPython 3.10 and later on Linux (x86-64 and aarch64) and Windows (x86-64). The x86-64 wheels need a CPU with AVX2 and FMA. The aarch64 wheels run the portable code, without the AVX2 kernels. On other platforms pip builds from source, which is not tested.
 
 ### Python via `uv` from GitHub
 

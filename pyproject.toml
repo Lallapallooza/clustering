@@ -117,11 +117,11 @@ sdist.include = [
 [tool.scikit-build.cmake.define]
 CMAKE_CXX_STANDARD = "20"
 
-# Wheels: CPython on x86-64 Linux and x86-64 Windows. The library has no build
-# for other platforms yet. Free-threaded interpreters are left out until the
-# extension declares that it runs without the GIL.
+# Wheels: CPython on Linux (x86-64 and aarch64) and x86-64 Windows. Each runner
+# builds the wheels of its own architecture. Free-threaded interpreters are left
+# out until the extension declares that it runs without the GIL.
 [tool.cibuildwheel]
-build = ["cp3*-manylinux_x86_64", "cp3*-win_amd64"]
+build = ["cp3*-manylinux_x86_64", "cp3*-manylinux_aarch64", "cp3*-win_amd64"]
 skip = "cp3??t-*"
 test-requires = ["scikit-learn"]
 test-command = [
