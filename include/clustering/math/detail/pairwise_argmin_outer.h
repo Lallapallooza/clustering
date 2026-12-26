@@ -99,6 +99,34 @@ inline std::size_t packedBScratchSizeFloatsTiled(std::size_t k, std::size_t d) n
 
 #ifdef CLUSTERING_USE_AVX2
 
+inline float argminRowNormSqAvx2F32(const float *row, std::size_t d) noexcept {
+  __m256 acc0 = _mm256_setzero_ps();
+  __m256 acc1 = _mm256_setzero_ps();
+  std::size_t t = 0;
+  for (; t + 16 <= d; t += 16) {
+    const __m256 v0 = _mm256_loadu_ps(row + t);
+    const __m256 v1 = _mm256_loadu_ps(row + t + 8);
+    acc0 = _mm256_fmadd_ps(v0, v0, acc0);
+    acc1 = _mm256_fmadd_ps(v1, v1, acc1);
+  }
+  if (t + 8 <= d) {
+    const __m256 v = _mm256_loadu_ps(row + t);
+    acc0 = _mm256_fmadd_ps(v, v, acc0);
+    t += 8;
+  }
+  const __m256 sum = _mm256_add_ps(acc0, acc1);
+  const __m128 lo = _mm256_castps256_ps128(sum);
+  const __m128 hi = _mm256_extractf128_ps(sum, 1);
+  __m128 s = _mm_add_ps(lo, hi);
+  s = _mm_add_ps(s, _mm_movehl_ps(s, s));
+  s = _mm_add_ss(s, _mm_movehdup_ps(s));
+  float out = _mm_cvtss_f32(s);
+  for (; t < d; ++t) {
+    out += row[t] * row[t];
+  }
+  return out;
+}
+
 /**
  * @brief Process a single 8-row M-tile of the fused argmin-GEMM driver.
  *
@@ -136,12 +164,7 @@ inline void argminFusedMTileF32(const NDArray<float, 2, Layout::Contig> &X, cons
 
   alignas(32) std::array<float, kMr> xNorms{};
   for (std::size_t r = 0; r < mc; ++r) {
-    const float *row = X.data() + ((iBase + r) * d);
-    float s = 0.0F;
-    for (std::size_t t = 0; t < d; ++t) {
-      s += row[t] * row[t];
-    }
-    xNorms[r] = s;
+    xNorms[r] = argminRowNormSqAvx2F32(X.data() + ((iBase + r) * d), d);
   }
   bestMin = _mm256_add_ps(bestMin, _mm256_load_ps(xNorms.data()));
   bestMin = _mm256_max_ps(bestMin, _mm256_setzero_ps());
@@ -195,20 +218,10 @@ inline void argminFusedM16TileF32(const NDArray<float, 2, Layout::Contig> &X, co
   alignas(32) std::array<float, kMr> xNorms0{};
   alignas(32) std::array<float, kMr> xNorms1{};
   for (std::size_t r = 0; r < mc0; ++r) {
-    const float *row = X.data() + ((iBase + r) * d);
-    float s = 0.0F;
-    for (std::size_t t = 0; t < d; ++t) {
-      s += row[t] * row[t];
-    }
-    xNorms0[r] = s;
+    xNorms0[r] = argminRowNormSqAvx2F32(X.data() + ((iBase + r) * d), d);
   }
   for (std::size_t r = 0; r < mc1; ++r) {
-    const float *row = X.data() + ((iBase + kMr + r) * d);
-    float s = 0.0F;
-    for (std::size_t t = 0; t < d; ++t) {
-      s += row[t] * row[t];
-    }
-    xNorms1[r] = s;
+    xNorms1[r] = argminRowNormSqAvx2F32(X.data() + ((iBase + kMr + r) * d), d);
   }
   bestMin0 = _mm256_add_ps(bestMin0, _mm256_load_ps(xNorms0.data()));
   bestMin0 = _mm256_max_ps(bestMin0, _mm256_setzero_ps());

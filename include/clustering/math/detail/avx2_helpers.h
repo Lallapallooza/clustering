@@ -50,47 +50,59 @@ template <class T>
   if constexpr (std::is_same_v<T, float>) {
     __m256 acc0 = _mm256_setzero_ps();
     __m256 acc1 = _mm256_setzero_ps();
+    __m256 acc2 = _mm256_setzero_ps();
+    __m256 acc3 = _mm256_setzero_ps();
     std::size_t k = 0;
-    for (; k + 16 <= d; k += 16) {
-      const __m256 va0 = _mm256_load_ps(a + k);
-      const __m256 vb0 = _mm256_load_ps(b + k);
-      const __m256 va1 = _mm256_load_ps(a + k + 8);
-      const __m256 vb1 = _mm256_load_ps(b + k + 8);
-      acc0 = _mm256_fmadd_ps(va0, vb0, acc0);
-      acc1 = _mm256_fmadd_ps(va1, vb1, acc1);
+    for (; k + 32 <= d; k += 32) {
+      acc0 = _mm256_fmadd_ps(_mm256_load_ps(a + k), _mm256_load_ps(b + k), acc0);
+      acc1 = _mm256_fmadd_ps(_mm256_load_ps(a + k + 8), _mm256_load_ps(b + k + 8), acc1);
+      acc2 = _mm256_fmadd_ps(_mm256_load_ps(a + k + 16), _mm256_load_ps(b + k + 16), acc2);
+      acc3 = _mm256_fmadd_ps(_mm256_load_ps(a + k + 24), _mm256_load_ps(b + k + 24), acc3);
     }
-    for (; k + 8 <= d; k += 8) {
-      const __m256 va = _mm256_load_ps(a + k);
-      const __m256 vb = _mm256_load_ps(b + k);
-      acc0 = _mm256_fmadd_ps(va, vb, acc0);
+    __m256 sum0 = _mm256_add_ps(acc0, acc2);
+    __m256 sum1 = _mm256_add_ps(acc1, acc3);
+    if (k + 16 <= d) {
+      sum0 = _mm256_fmadd_ps(_mm256_load_ps(a + k), _mm256_load_ps(b + k), sum0);
+      sum1 = _mm256_fmadd_ps(_mm256_load_ps(a + k + 8), _mm256_load_ps(b + k + 8), sum1);
+      k += 16;
+    }
+    if (k + 8 <= d) {
+      sum0 = _mm256_fmadd_ps(_mm256_load_ps(a + k), _mm256_load_ps(b + k), sum0);
+      k += 8;
     }
     float tail = 0.0F;
     for (; k < d; ++k) {
       tail += a[k] * b[k];
     }
-    return horizontalSumAvx2(_mm256_add_ps(acc0, acc1)) + tail;
+    return horizontalSumAvx2(_mm256_add_ps(sum0, sum1)) + tail;
   } else if constexpr (std::is_same_v<T, double>) {
     __m256d acc0 = _mm256_setzero_pd();
     __m256d acc1 = _mm256_setzero_pd();
+    __m256d acc2 = _mm256_setzero_pd();
+    __m256d acc3 = _mm256_setzero_pd();
     std::size_t k = 0;
-    for (; k + 8 <= d; k += 8) {
-      const __m256d va0 = _mm256_load_pd(a + k);
-      const __m256d vb0 = _mm256_load_pd(b + k);
-      const __m256d va1 = _mm256_load_pd(a + k + 4);
-      const __m256d vb1 = _mm256_load_pd(b + k + 4);
-      acc0 = _mm256_fmadd_pd(va0, vb0, acc0);
-      acc1 = _mm256_fmadd_pd(va1, vb1, acc1);
+    for (; k + 16 <= d; k += 16) {
+      acc0 = _mm256_fmadd_pd(_mm256_load_pd(a + k), _mm256_load_pd(b + k), acc0);
+      acc1 = _mm256_fmadd_pd(_mm256_load_pd(a + k + 4), _mm256_load_pd(b + k + 4), acc1);
+      acc2 = _mm256_fmadd_pd(_mm256_load_pd(a + k + 8), _mm256_load_pd(b + k + 8), acc2);
+      acc3 = _mm256_fmadd_pd(_mm256_load_pd(a + k + 12), _mm256_load_pd(b + k + 12), acc3);
     }
-    for (; k + 4 <= d; k += 4) {
-      const __m256d va = _mm256_load_pd(a + k);
-      const __m256d vb = _mm256_load_pd(b + k);
-      acc0 = _mm256_fmadd_pd(va, vb, acc0);
+    __m256d sum0 = _mm256_add_pd(acc0, acc2);
+    __m256d sum1 = _mm256_add_pd(acc1, acc3);
+    if (k + 8 <= d) {
+      sum0 = _mm256_fmadd_pd(_mm256_load_pd(a + k), _mm256_load_pd(b + k), sum0);
+      sum1 = _mm256_fmadd_pd(_mm256_load_pd(a + k + 4), _mm256_load_pd(b + k + 4), sum1);
+      k += 8;
+    }
+    if (k + 4 <= d) {
+      sum0 = _mm256_fmadd_pd(_mm256_load_pd(a + k), _mm256_load_pd(b + k), sum0);
+      k += 4;
     }
     double tail = 0.0;
     for (; k < d; ++k) {
       tail += a[k] * b[k];
     }
-    return horizontalSumAvx2(_mm256_add_pd(acc0, acc1)) + tail;
+    return horizontalSumAvx2(_mm256_add_pd(sum0, sum1)) + tail;
   } else
 #endif
   {
@@ -115,53 +127,61 @@ template <class T>
 [[nodiscard]] inline T dotRowPtr(const T *a, const T *b, std::size_t d) noexcept {
 #ifdef CLUSTERING_USE_AVX2
   if constexpr (std::is_same_v<T, float>) {
-    const bool aAligned = (reinterpret_cast<std::uintptr_t>(a) % 32) == 0;
-    const bool bAligned = (reinterpret_cast<std::uintptr_t>(b) % 32) == 0;
     __m256 acc0 = _mm256_setzero_ps();
     __m256 acc1 = _mm256_setzero_ps();
+    __m256 acc2 = _mm256_setzero_ps();
+    __m256 acc3 = _mm256_setzero_ps();
     std::size_t k = 0;
-    for (; k + 16 <= d; k += 16) {
-      const __m256 va0 = aAligned ? _mm256_load_ps(a + k) : _mm256_loadu_ps(a + k);
-      const __m256 vb0 = bAligned ? _mm256_load_ps(b + k) : _mm256_loadu_ps(b + k);
-      const __m256 va1 = aAligned ? _mm256_load_ps(a + k + 8) : _mm256_loadu_ps(a + k + 8);
-      const __m256 vb1 = bAligned ? _mm256_load_ps(b + k + 8) : _mm256_loadu_ps(b + k + 8);
-      acc0 = _mm256_fmadd_ps(va0, vb0, acc0);
-      acc1 = _mm256_fmadd_ps(va1, vb1, acc1);
+    for (; k + 32 <= d; k += 32) {
+      acc0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k), _mm256_loadu_ps(b + k), acc0);
+      acc1 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k + 8), _mm256_loadu_ps(b + k + 8), acc1);
+      acc2 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k + 16), _mm256_loadu_ps(b + k + 16), acc2);
+      acc3 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k + 24), _mm256_loadu_ps(b + k + 24), acc3);
     }
-    for (; k + 8 <= d; k += 8) {
-      const __m256 va = aAligned ? _mm256_load_ps(a + k) : _mm256_loadu_ps(a + k);
-      const __m256 vb = bAligned ? _mm256_load_ps(b + k) : _mm256_loadu_ps(b + k);
-      acc0 = _mm256_fmadd_ps(va, vb, acc0);
+    __m256 sum0 = _mm256_add_ps(acc0, acc2);
+    __m256 sum1 = _mm256_add_ps(acc1, acc3);
+    if (k + 16 <= d) {
+      sum0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k), _mm256_loadu_ps(b + k), sum0);
+      sum1 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k + 8), _mm256_loadu_ps(b + k + 8), sum1);
+      k += 16;
+    }
+    if (k + 8 <= d) {
+      sum0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + k), _mm256_loadu_ps(b + k), sum0);
+      k += 8;
     }
     float tail = 0.0F;
     for (; k < d; ++k) {
       tail += a[k] * b[k];
     }
-    return horizontalSumAvx2(_mm256_add_ps(acc0, acc1)) + tail;
+    return horizontalSumAvx2(_mm256_add_ps(sum0, sum1)) + tail;
   } else if constexpr (std::is_same_v<T, double>) {
-    const bool aAligned = (reinterpret_cast<std::uintptr_t>(a) % 32) == 0;
-    const bool bAligned = (reinterpret_cast<std::uintptr_t>(b) % 32) == 0;
     __m256d acc0 = _mm256_setzero_pd();
     __m256d acc1 = _mm256_setzero_pd();
+    __m256d acc2 = _mm256_setzero_pd();
+    __m256d acc3 = _mm256_setzero_pd();
     std::size_t k = 0;
-    for (; k + 8 <= d; k += 8) {
-      const __m256d va0 = aAligned ? _mm256_load_pd(a + k) : _mm256_loadu_pd(a + k);
-      const __m256d vb0 = bAligned ? _mm256_load_pd(b + k) : _mm256_loadu_pd(b + k);
-      const __m256d va1 = aAligned ? _mm256_load_pd(a + k + 4) : _mm256_loadu_pd(a + k + 4);
-      const __m256d vb1 = bAligned ? _mm256_load_pd(b + k + 4) : _mm256_loadu_pd(b + k + 4);
-      acc0 = _mm256_fmadd_pd(va0, vb0, acc0);
-      acc1 = _mm256_fmadd_pd(va1, vb1, acc1);
+    for (; k + 16 <= d; k += 16) {
+      acc0 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k), _mm256_loadu_pd(b + k), acc0);
+      acc1 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k + 4), _mm256_loadu_pd(b + k + 4), acc1);
+      acc2 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k + 8), _mm256_loadu_pd(b + k + 8), acc2);
+      acc3 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k + 12), _mm256_loadu_pd(b + k + 12), acc3);
     }
-    for (; k + 4 <= d; k += 4) {
-      const __m256d va = aAligned ? _mm256_load_pd(a + k) : _mm256_loadu_pd(a + k);
-      const __m256d vb = bAligned ? _mm256_load_pd(b + k) : _mm256_loadu_pd(b + k);
-      acc0 = _mm256_fmadd_pd(va, vb, acc0);
+    __m256d sum0 = _mm256_add_pd(acc0, acc2);
+    __m256d sum1 = _mm256_add_pd(acc1, acc3);
+    if (k + 8 <= d) {
+      sum0 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k), _mm256_loadu_pd(b + k), sum0);
+      sum1 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k + 4), _mm256_loadu_pd(b + k + 4), sum1);
+      k += 8;
+    }
+    if (k + 4 <= d) {
+      sum0 = _mm256_fmadd_pd(_mm256_loadu_pd(a + k), _mm256_loadu_pd(b + k), sum0);
+      k += 4;
     }
     double tail = 0.0;
     for (; k < d; ++k) {
       tail += a[k] * b[k];
     }
-    return horizontalSumAvx2(_mm256_add_pd(acc0, acc1)) + tail;
+    return horizontalSumAvx2(_mm256_add_pd(sum0, sum1)) + tail;
   } else
 #endif
   {

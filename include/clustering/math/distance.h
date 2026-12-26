@@ -105,6 +105,12 @@ T tag_invoke(const detail::PointwiseSqFn & /*cpo*/, SqEuclideanTag, const NDArra
       return detail::sqEuclideanAvx2F32(a.template alignedData<32>(), b.template alignedData<32>(),
                                         n);
     }
+  } else if constexpr (std::is_same_v<T, double>) {
+    if (n >= 4 && a.isContiguous() && b.isContiguous() && a.template isAligned<32>() &&
+        b.template isAligned<32>()) {
+      return detail::sqEuclideanAvx2F64(a.template alignedData<32>(), b.template alignedData<32>(),
+                                        n);
+    }
   }
 #endif
   T sum = T{0};
@@ -137,6 +143,15 @@ T tag_invoke(const detail::PointwiseSqFn & /*cpo*/, ManhattanTag, const NDArray<
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "pointwiseSq: integer element types not supported");
   const std::size_t n = a.dim(0);
+#ifdef CLUSTERING_USE_AVX2
+  if constexpr (std::is_same_v<T, float>) {
+    if (n >= 8 && a.isContiguous() && b.isContiguous() && a.template isAligned<32>() &&
+        b.template isAligned<32>()) {
+      return detail::manhattanAvx2F32(a.template alignedData<32>(), b.template alignedData<32>(),
+                                      n);
+    }
+  }
+#endif
   T sum = T{0};
   for (std::size_t i = 0; i < n; ++i) {
     const T diff = a(i) - b(i);
@@ -167,6 +182,14 @@ T tag_invoke(const detail::PointwiseSqFn & /*cpo*/, CosineTag, const NDArray<T, 
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>,
                 "pointwiseSq: integer element types not supported");
   const std::size_t n = a.dim(0);
+#ifdef CLUSTERING_USE_AVX2
+  if constexpr (std::is_same_v<T, float>) {
+    if (n >= 8 && a.isContiguous() && b.isContiguous() && a.template isAligned<32>() &&
+        b.template isAligned<32>()) {
+      return detail::cosineAvx2F32(a.template alignedData<32>(), b.template alignedData<32>(), n);
+    }
+  }
+#endif
   T dot = T{0};
   T na = T{0};
   T nb = T{0};
