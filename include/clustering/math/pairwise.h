@@ -53,36 +53,42 @@ inline float horizontalSumAvx2(__m256 v) noexcept {
 }
 
 inline double horizontalSumAvx2(__m256d v) noexcept {
-  const __m256d permute = _mm256_permute2f128_pd(v, v, 1);
-  const __m256d s1 = _mm256_add_pd(v, permute);
-  const __m256d s2 = _mm256_hadd_pd(s1, s1);
-  return _mm_cvtsd_f64(_mm256_castpd256_pd128(s2));
+  const __m128d lo = _mm256_castpd256_pd128(v);
+  const __m128d hi = _mm256_extractf128_pd(v, 1);
+  const __m128d s = _mm_add_pd(lo, hi);
+  return _mm_cvtsd_f64(_mm_add_sd(s, _mm_unpackhi_pd(s, s)));
 }
 
 inline float sqEuclideanRowAvx2(const float *xRow, const float *yRow, std::size_t d) noexcept {
-  // Two independent FMA chains halve the dependency height: a single-accumulator chain stalls
-  // on the FMA latency at every iteration, while two interleaved chains let the second FMA
-  // issue while the first is in flight. Splitting even/odd 8-lane chunks into two
-  // accumulators bounds the per-chain depth at d/16.
-  __m256 ae = _mm256_setzero_ps();
-  __m256 ao = _mm256_setzero_ps();
-  const bool xAligned = (reinterpret_cast<std::uintptr_t>(xRow) % 32) == 0;
-  const bool yAligned = (reinterpret_cast<std::uintptr_t>(yRow) % 32) == 0;
+  // Four independent FMA chains keep both FMA pipes busy across 4-cycle FMA latency on Zen/Skylake
+  // while avoiding per-load alignment branches (unaligned AVX2 loads match aligned throughput on
+  // aligned addresses).
+  __m256 a0 = _mm256_setzero_ps();
+  __m256 a1 = _mm256_setzero_ps();
+  __m256 a2 = _mm256_setzero_ps();
+  __m256 a3 = _mm256_setzero_ps();
   std::size_t k = 0;
-  for (; k + 16 <= d; k += 16) {
-    const __m256 vx0 = xAligned ? _mm256_load_ps(xRow + k) : _mm256_loadu_ps(xRow + k);
-    const __m256 vy0 = yAligned ? _mm256_load_ps(yRow + k) : _mm256_loadu_ps(yRow + k);
-    const __m256 d0 = _mm256_sub_ps(vx0, vy0);
+  for (; k + 32 <= d; k += 32) {
+    const __m256 d0 = _mm256_sub_ps(_mm256_loadu_ps(xRow + k), _mm256_loadu_ps(yRow + k));
+    const __m256 d1 = _mm256_sub_ps(_mm256_loadu_ps(xRow + k + 8), _mm256_loadu_ps(yRow + k + 8));
+    const __m256 d2 = _mm256_sub_ps(_mm256_loadu_ps(xRow + k + 16), _mm256_loadu_ps(yRow + k + 16));
+    const __m256 d3 = _mm256_sub_ps(_mm256_loadu_ps(xRow + k + 24), _mm256_loadu_ps(yRow + k + 24));
+    a0 = _mm256_fmadd_ps(d0, d0, a0);
+    a1 = _mm256_fmadd_ps(d1, d1, a1);
+    a2 = _mm256_fmadd_ps(d2, d2, a2);
+    a3 = _mm256_fmadd_ps(d3, d3, a3);
+  }
+  __m256 ae = _mm256_add_ps(a0, a2);
+  __m256 ao = _mm256_add_ps(a1, a3);
+  if (k + 16 <= d) {
+    const __m256 d0 = _mm256_sub_ps(_mm256_loadu_ps(xRow + k), _mm256_loadu_ps(yRow + k));
+    const __m256 d1 = _mm256_sub_ps(_mm256_loadu_ps(xRow + k + 8), _mm256_loadu_ps(yRow + k + 8));
     ae = _mm256_fmadd_ps(d0, d0, ae);
-    const __m256 vx1 = xAligned ? _mm256_load_ps(xRow + k + 8) : _mm256_loadu_ps(xRow + k + 8);
-    const __m256 vy1 = yAligned ? _mm256_load_ps(yRow + k + 8) : _mm256_loadu_ps(yRow + k + 8);
-    const __m256 d1 = _mm256_sub_ps(vx1, vy1);
     ao = _mm256_fmadd_ps(d1, d1, ao);
+    k += 16;
   }
   if (k + 8 <= d) {
-    const __m256 vx = xAligned ? _mm256_load_ps(xRow + k) : _mm256_loadu_ps(xRow + k);
-    const __m256 vy = yAligned ? _mm256_load_ps(yRow + k) : _mm256_loadu_ps(yRow + k);
-    const __m256 diff = _mm256_sub_ps(vx, vy);
+    const __m256 diff = _mm256_sub_ps(_mm256_loadu_ps(xRow + k), _mm256_loadu_ps(yRow + k));
     ae = _mm256_fmadd_ps(diff, diff, ae);
     k += 8;
   }
@@ -95,26 +101,34 @@ inline float sqEuclideanRowAvx2(const float *xRow, const float *yRow, std::size_
 }
 
 inline double sqEuclideanRowAvx2(const double *xRow, const double *yRow, std::size_t d) noexcept {
-  // See float overload: two FMA chains break the latency-bound add chain at high d.
-  __m256d ae = _mm256_setzero_pd();
-  __m256d ao = _mm256_setzero_pd();
-  const bool xAligned = (reinterpret_cast<std::uintptr_t>(xRow) % 32) == 0;
-  const bool yAligned = (reinterpret_cast<std::uintptr_t>(yRow) % 32) == 0;
+  // See float overload: four FMA chains hide FMA latency at high d without inner-loop branches.
+  __m256d a0 = _mm256_setzero_pd();
+  __m256d a1 = _mm256_setzero_pd();
+  __m256d a2 = _mm256_setzero_pd();
+  __m256d a3 = _mm256_setzero_pd();
   std::size_t k = 0;
-  for (; k + 8 <= d; k += 8) {
-    const __m256d vx0 = xAligned ? _mm256_load_pd(xRow + k) : _mm256_loadu_pd(xRow + k);
-    const __m256d vy0 = yAligned ? _mm256_load_pd(yRow + k) : _mm256_loadu_pd(yRow + k);
-    const __m256d d0 = _mm256_sub_pd(vx0, vy0);
+  for (; k + 16 <= d; k += 16) {
+    const __m256d d0 = _mm256_sub_pd(_mm256_loadu_pd(xRow + k), _mm256_loadu_pd(yRow + k));
+    const __m256d d1 = _mm256_sub_pd(_mm256_loadu_pd(xRow + k + 4), _mm256_loadu_pd(yRow + k + 4));
+    const __m256d d2 = _mm256_sub_pd(_mm256_loadu_pd(xRow + k + 8), _mm256_loadu_pd(yRow + k + 8));
+    const __m256d d3 =
+        _mm256_sub_pd(_mm256_loadu_pd(xRow + k + 12), _mm256_loadu_pd(yRow + k + 12));
+    a0 = _mm256_fmadd_pd(d0, d0, a0);
+    a1 = _mm256_fmadd_pd(d1, d1, a1);
+    a2 = _mm256_fmadd_pd(d2, d2, a2);
+    a3 = _mm256_fmadd_pd(d3, d3, a3);
+  }
+  __m256d ae = _mm256_add_pd(a0, a2);
+  __m256d ao = _mm256_add_pd(a1, a3);
+  if (k + 8 <= d) {
+    const __m256d d0 = _mm256_sub_pd(_mm256_loadu_pd(xRow + k), _mm256_loadu_pd(yRow + k));
+    const __m256d d1 = _mm256_sub_pd(_mm256_loadu_pd(xRow + k + 4), _mm256_loadu_pd(yRow + k + 4));
     ae = _mm256_fmadd_pd(d0, d0, ae);
-    const __m256d vx1 = xAligned ? _mm256_load_pd(xRow + k + 4) : _mm256_loadu_pd(xRow + k + 4);
-    const __m256d vy1 = yAligned ? _mm256_load_pd(yRow + k + 4) : _mm256_loadu_pd(yRow + k + 4);
-    const __m256d d1 = _mm256_sub_pd(vx1, vy1);
     ao = _mm256_fmadd_pd(d1, d1, ao);
+    k += 8;
   }
   if (k + 4 <= d) {
-    const __m256d vx = xAligned ? _mm256_load_pd(xRow + k) : _mm256_loadu_pd(xRow + k);
-    const __m256d vy = yAligned ? _mm256_load_pd(yRow + k) : _mm256_loadu_pd(yRow + k);
-    const __m256d diff = _mm256_sub_pd(vx, vy);
+    const __m256d diff = _mm256_sub_pd(_mm256_loadu_pd(xRow + k), _mm256_loadu_pd(yRow + k));
     ae = _mm256_fmadd_pd(diff, diff, ae);
     k += 4;
   }
@@ -154,18 +168,32 @@ inline T sqEuclideanRow(const NDArray<T, 2, LX> &X, std::size_t i, const NDArray
 #ifdef CLUSTERING_USE_AVX2
 
 inline float sqNormRowAvx2(const float *xRow, std::size_t d) noexcept {
-  __m256 ae = _mm256_setzero_ps();
-  __m256 ao = _mm256_setzero_ps();
-  const bool aligned = (reinterpret_cast<std::uintptr_t>(xRow) % 32) == 0;
+  __m256 a0 = _mm256_setzero_ps();
+  __m256 a1 = _mm256_setzero_ps();
+  __m256 a2 = _mm256_setzero_ps();
+  __m256 a3 = _mm256_setzero_ps();
   std::size_t k = 0;
-  for (; k + 16 <= d; k += 16) {
-    const __m256 v0 = aligned ? _mm256_load_ps(xRow + k) : _mm256_loadu_ps(xRow + k);
+  for (; k + 32 <= d; k += 32) {
+    const __m256 v0 = _mm256_loadu_ps(xRow + k);
+    const __m256 v1 = _mm256_loadu_ps(xRow + k + 8);
+    const __m256 v2 = _mm256_loadu_ps(xRow + k + 16);
+    const __m256 v3 = _mm256_loadu_ps(xRow + k + 24);
+    a0 = _mm256_fmadd_ps(v0, v0, a0);
+    a1 = _mm256_fmadd_ps(v1, v1, a1);
+    a2 = _mm256_fmadd_ps(v2, v2, a2);
+    a3 = _mm256_fmadd_ps(v3, v3, a3);
+  }
+  __m256 ae = _mm256_add_ps(a0, a2);
+  __m256 ao = _mm256_add_ps(a1, a3);
+  if (k + 16 <= d) {
+    const __m256 v0 = _mm256_loadu_ps(xRow + k);
+    const __m256 v1 = _mm256_loadu_ps(xRow + k + 8);
     ae = _mm256_fmadd_ps(v0, v0, ae);
-    const __m256 v1 = aligned ? _mm256_load_ps(xRow + k + 8) : _mm256_loadu_ps(xRow + k + 8);
     ao = _mm256_fmadd_ps(v1, v1, ao);
+    k += 16;
   }
   if (k + 8 <= d) {
-    const __m256 v = aligned ? _mm256_load_ps(xRow + k) : _mm256_loadu_ps(xRow + k);
+    const __m256 v = _mm256_loadu_ps(xRow + k);
     ae = _mm256_fmadd_ps(v, v, ae);
     k += 8;
   }
@@ -177,18 +205,32 @@ inline float sqNormRowAvx2(const float *xRow, std::size_t d) noexcept {
 }
 
 inline double sqNormRowAvx2(const double *xRow, std::size_t d) noexcept {
-  __m256d ae = _mm256_setzero_pd();
-  __m256d ao = _mm256_setzero_pd();
-  const bool aligned = (reinterpret_cast<std::uintptr_t>(xRow) % 32) == 0;
+  __m256d a0 = _mm256_setzero_pd();
+  __m256d a1 = _mm256_setzero_pd();
+  __m256d a2 = _mm256_setzero_pd();
+  __m256d a3 = _mm256_setzero_pd();
   std::size_t k = 0;
-  for (; k + 8 <= d; k += 8) {
-    const __m256d v0 = aligned ? _mm256_load_pd(xRow + k) : _mm256_loadu_pd(xRow + k);
+  for (; k + 16 <= d; k += 16) {
+    const __m256d v0 = _mm256_loadu_pd(xRow + k);
+    const __m256d v1 = _mm256_loadu_pd(xRow + k + 4);
+    const __m256d v2 = _mm256_loadu_pd(xRow + k + 8);
+    const __m256d v3 = _mm256_loadu_pd(xRow + k + 12);
+    a0 = _mm256_fmadd_pd(v0, v0, a0);
+    a1 = _mm256_fmadd_pd(v1, v1, a1);
+    a2 = _mm256_fmadd_pd(v2, v2, a2);
+    a3 = _mm256_fmadd_pd(v3, v3, a3);
+  }
+  __m256d ae = _mm256_add_pd(a0, a2);
+  __m256d ao = _mm256_add_pd(a1, a3);
+  if (k + 8 <= d) {
+    const __m256d v0 = _mm256_loadu_pd(xRow + k);
+    const __m256d v1 = _mm256_loadu_pd(xRow + k + 4);
     ae = _mm256_fmadd_pd(v0, v0, ae);
-    const __m256d v1 = aligned ? _mm256_load_pd(xRow + k + 4) : _mm256_loadu_pd(xRow + k + 4);
     ao = _mm256_fmadd_pd(v1, v1, ao);
+    k += 8;
   }
   if (k + 4 <= d) {
-    const __m256d v = aligned ? _mm256_load_pd(xRow + k) : _mm256_loadu_pd(xRow + k);
+    const __m256d v = _mm256_loadu_pd(xRow + k);
     ae = _mm256_fmadd_pd(v, v, ae);
     k += 4;
   }
